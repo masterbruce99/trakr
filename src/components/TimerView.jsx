@@ -220,7 +220,7 @@ export default function TimerView({
             </button>
 
             {showProjDropdown && (
-              <div className="glass-card animate-slide-in" style={{
+              <div className="glass-card timer-dropdown animate-slide-in" style={{
                 position: 'absolute',
                 top: '40px',
                 right: '0',
@@ -319,7 +319,7 @@ export default function TimerView({
             </button>
 
             {showTagDropdown && (
-              <div className="glass-card animate-slide-in" style={{
+              <div className="glass-card timer-dropdown animate-slide-in" style={{
                 position: 'absolute',
                 top: '40px',
                 right: '0',
