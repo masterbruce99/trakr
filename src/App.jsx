@@ -12,174 +12,6 @@ const STORAGE_TAGS = 'trakr_tags';
 const STORAGE_ACTIVE_TIMER = 'trakr_active_timer';
 const STORAGE_THEME = 'trakr_theme';
 
-// SEED DATA FOR DEMO PURPOSES (DYNAMIC DATES)
-const getSeedProjects = () => [
-  { id: 'p1', name: 'Design System', color: '#e57cd8', rate: 120 },
-  { id: 'p2', name: 'Frontend Development', color: '#4bc87f', rate: 95 },
-  { id: 'p3', name: 'Client Syncs', color: '#f59e0b', rate: 80 },
-  { id: 'p4', name: 'Marketing', color: '#6554c0', rate: 70 }
-];
-
-const getSeedTags = () => [
-  { id: 't1', name: 'Coding' },
-  { id: 't2', name: 'Design' },
-  { id: 't3', name: 'Meeting' },
-  { id: 't4', name: 'Refactoring' },
-  { id: 't5', name: 'Feedback' }
-];
-
-const getSeedEntries = () => {
-  const entries = [];
-  const now = new Date();
-  
-  // Helper to subtract days
-  const subDays = (d, days) => {
-    const res = new Date(d);
-    res.setDate(res.getDate() - days);
-    return res;
-  };
-
-  // Helper to create date with hour
-  const setHour = (d, hour, minute = 0) => {
-    const res = new Date(d);
-    res.setHours(hour, minute, 0, 0);
-    return res.toISOString();
-  };
-
-  // Today (Day 0)
-  const d0 = now;
-  entries.push({
-    id: 'e1',
-    description: 'Coding Dashboard view',
-    projectId: 'p2',
-    tags: ['Coding'],
-    billable: true,
-    startTime: setHour(d0, 9),
-    endTime: setHour(d0, 11, 30),
-    duration: 9000 // 2.5h
-  });
-  entries.push({
-    id: 'e2',
-    description: 'Sprint Review Meeting',
-    projectId: 'p3',
-    tags: ['Meeting', 'Feedback'],
-    billable: false,
-    startTime: setHour(d0, 13, 30),
-    endTime: setHour(d0, 14, 30),
-    duration: 3600 // 1h
-  });
-  entries.push({
-    id: 'e3',
-    description: 'Refactoring color design tokens',
-    projectId: 'p1',
-    tags: ['Refactoring', 'Design'],
-    billable: true,
-    startTime: setHour(d0, 15),
-    endTime: setHour(d0, 16, 45),
-    duration: 6300 // 1.75h
-  });
-
-  // Yesterday (Day 1)
-  const d1 = subDays(now, 1);
-  entries.push({
-    id: 'e4',
-    description: 'Coding Project Management Panel',
-    projectId: 'p2',
-    tags: ['Coding'],
-    billable: true,
-    startTime: setHour(d1, 10),
-    endTime: setHour(d1, 13, 12),
-    duration: 11520 // 3.2h
-  });
-  entries.push({
-    id: 'e5',
-    description: 'Q3 Product Launch Planning',
-    projectId: 'p4',
-    tags: ['Meeting'],
-    billable: false,
-    startTime: setHour(d1, 14),
-    endTime: setHour(d1, 15, 30),
-    duration: 5400 // 1.5h
-  });
-
-  // Day 2
-  const d2 = subDays(now, 2);
-  entries.push({
-    id: 'e6',
-    description: 'State syncing and localStorage integration',
-    projectId: 'p2',
-    tags: ['Coding'],
-    billable: true,
-    startTime: setHour(d2, 9, 30),
-    endTime: setHour(d2, 13, 30),
-    duration: 14400 // 4h
-  });
-  entries.push({
-    id: 'e7',
-    description: 'Creating reusable card layouts',
-    projectId: 'p1',
-    tags: ['Design'],
-    billable: true,
-    startTime: setHour(d2, 15),
-    endTime: setHour(d2, 16, 12),
-    duration: 4320 // 1.2h
-  });
-
-  // Day 3
-  const d3 = subDays(now, 3);
-  entries.push({
-    id: 'e8',
-    description: 'Weekly feedback alignment',
-    projectId: 'p3',
-    tags: ['Feedback', 'Meeting'],
-    billable: false,
-    startTime: setHour(d3, 11),
-    endTime: setHour(d3, 13, 30),
-    duration: 9000 // 2.5h
-  });
-
-  // Day 4
-  const d4 = subDays(now, 4);
-  entries.push({
-    id: 'e9',
-    description: 'Building charts and responsive grid systems',
-    projectId: 'p2',
-    tags: ['Coding'],
-    billable: true,
-    startTime: setHour(d4, 8, 30),
-    endTime: setHour(d4, 13, 42),
-    duration: 18720 // 5.2h
-  });
-
-  // Day 5
-  const d5 = subDays(now, 5);
-  entries.push({
-    id: 'e10',
-    description: 'Polishing dark mode styles',
-    projectId: 'p1',
-    tags: ['Design'],
-    billable: true,
-    startTime: setHour(d5, 13),
-    endTime: setHour(d5, 16),
-    duration: 10800 // 3h
-  });
-
-  // Day 6
-  const d6 = subDays(now, 6);
-  entries.push({
-    id: 'e11',
-    description: 'Drafting copy and promotional graphics',
-    projectId: 'p4',
-    tags: ['Coding', 'Design'],
-    billable: false,
-    startTime: setHour(d6, 10),
-    endTime: setHour(d6, 14, 30),
-    duration: 16200 // 4.5h
-  });
-
-  return entries;
-};
-
 export default function App() {
   // Navigation & Theme
   const [currentView, setCurrentView] = useState('timer');
@@ -187,20 +19,20 @@ export default function App() {
     return localStorage.getItem(STORAGE_THEME) || 'dark';
   });
 
-  // Core Data States (Load from Local Storage or default to Seed)
+  // Core Data States (Load from Local Storage or default to empty)
   const [projects, setProjects] = useState(() => {
     const saved = localStorage.getItem(STORAGE_PROJECTS);
-    return saved ? JSON.parse(saved) : getSeedProjects();
+    return saved ? JSON.parse(saved) : [];
   });
 
   const [tags, setTags] = useState(() => {
     const saved = localStorage.getItem(STORAGE_TAGS);
-    return saved ? JSON.parse(saved) : getSeedTags();
+    return saved ? JSON.parse(saved) : [];
   });
 
   const [timeEntries, setTimeEntries] = useState(() => {
     const saved = localStorage.getItem(STORAGE_ENTRIES);
-    return saved ? JSON.parse(saved) : getSeedEntries();
+    return saved ? JSON.parse(saved) : [];
   });
 
   const [activeTimer, setActiveTimer] = useState(() => {
