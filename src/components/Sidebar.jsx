@@ -13,7 +13,7 @@ export default function Sidebar({ currentView, setCurrentView, theme, toggleThem
     <aside className="sidebar">
       <div className="sidebar-logo">
         <Sparkles size={22} className="animate-pulse" />
-        Toggl<span>Track</span>
+        trakr<span>.</span>
       </div>
 
       <nav className="nav-links">
@@ -44,7 +44,7 @@ export default function Sidebar({ currentView, setCurrentView, theme, toggleThem
           </div>
           <div className="flex-col">
             <span className="user-name">Jane Doe</span>
-            <span className="user-email">jane.doe@toggl.clone</span>
+            <span className="user-email">jane.doe@trakr.app</span>
           </div>
         </div>
       </div>

@@ -6,11 +6,11 @@ import TagsView from './components/TagsView';
 import ReportsView from './components/ReportsView';
 
 // CONSTANTS FOR LOCAL STORAGE KEYS
-const STORAGE_ENTRIES = 'toggl_clone_entries';
-const STORAGE_PROJECTS = 'toggl_clone_projects';
-const STORAGE_TAGS = 'toggl_clone_tags';
-const STORAGE_ACTIVE_TIMER = 'toggl_clone_active_timer';
-const STORAGE_THEME = 'toggl_clone_theme';
+const STORAGE_ENTRIES = 'trakr_entries';
+const STORAGE_PROJECTS = 'trakr_projects';
+const STORAGE_TAGS = 'trakr_tags';
+const STORAGE_ACTIVE_TIMER = 'trakr_active_timer';
+const STORAGE_THEME = 'trakr_theme';
 
 // SEED DATA FOR DEMO PURPOSES (DYNAMIC DATES)
 const getSeedProjects = () => [
