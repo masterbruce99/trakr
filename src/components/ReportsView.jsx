@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, CartesianGrid } from 'recharts';
-import { DollarSign, Clock, Layers, Calendar, Sparkles, Lock, Download, ArrowRight } from 'lucide-react';
+import { DollarSign, Clock, Layers, Calendar, Sparkles, Lock, Download, ArrowRight, Users } from 'lucide-react';
 import { formatDurationShort } from '../utils';
 
-export default function ReportsView({ timeEntries, projects, userPlan, workspaceConfig }) {
-  // Date Range Filtering States
+export default function ReportsView({ timeEntries, projects, teamMembers, userPlan, workspaceConfig }) {
+  // Filtering States
   const [dateRangeMode, setDateRangeMode] = useState('week'); // 'today', 'yesterday', 'week', 'month', 'custom'
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
+  
+  // Team filter
+  const [filterUserId, setFilterUserId] = useState('');
 
   const currencySymbol = workspaceConfig?.currency || '$';
 
@@ -15,11 +18,10 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
     return `${currencySymbol}${parseFloat(amount).toFixed(2)}`;
   };
 
-  // FILTER ENTRIES DYNAMICALLY BY ACTIVE DATE RANGE
+  // FILTER ENTRIES DYNAMICALLY
   const getFilteredEntries = () => {
     const today = new Date();
     
-    // Normalize today at midnight for range boundaries
     const todayMidnight = new Date(today);
     todayMidnight.setHours(0, 0, 0, 0);
 
@@ -27,6 +29,12 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
     yesterdayMidnight.setDate(yesterdayMidnight.getDate() - 1);
 
     return timeEntries.filter(entry => {
+      // 1. Filter by Team User
+      if (filterUserId && entry.userId !== filterUserId) {
+        return false;
+      }
+
+      // 2. Filter by Date Range
       const entryDate = new Date(entry.startTime);
       const entryTimeMs = entryDate.getTime();
 
@@ -51,7 +59,6 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
           
         case 'custom': {
           const startMs = customStart ? new Date(customStart).getTime() : 0;
-          // Add 23h 59m to customEnd to include the entire end day
           const endMs = customEnd ? new Date(customEnd).getTime() + (24 * 3600000 - 1) : Infinity;
           return entryTimeMs >= startMs && entryTimeMs <= endMs;
         }
@@ -83,12 +90,11 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
   const activeProjectIds = new Set(filteredEntries.map(e => e.projectId).filter(Boolean));
   const activeProjectsCount = activeProjectIds.size;
 
-  // 2. DATA FOR BAR CHART (Dynamically handles dates list depending on range)
+  // 2. DATA FOR BAR CHART
   const getBarChartData = () => {
     const data = [];
     const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     
-    // Determine bounds
     let daysToInclude = 7;
     if (dateRangeMode === 'today') daysToInclude = 1;
     else if (dateRangeMode === 'yesterday') daysToInclude = 1;
@@ -104,7 +110,6 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
 
     for (let i = daysToInclude - 1; i >= 0; i--) {
       const d = new Date();
-      // Adjust standard date offset
       if (dateRangeMode === 'yesterday') {
         d.setDate(d.getDate() - 1);
       } else if (dateRangeMode === 'custom' && customEnd) {
@@ -194,20 +199,20 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
     return null;
   };
 
-  // CSV EXPORTER FUNCTION
+  // CSV EXPORTER
   const exportToCSV = () => {
     if (filteredEntries.length === 0) {
       alert("No time entries recorded in the selected period to export.");
       return;
     }
 
-    // Define CSV headers
-    const headers = ['Description', 'Project', 'Client', 'Tags', 'Billable', 'Start Time', 'End Time', 'Duration (Seconds)', 'Duration (Formatted)'];
+    const headers = ['Description', 'Project', 'Client', 'Team Member', 'Tags', 'Billable', 'Start Time', 'End Time', 'Duration (Seconds)', 'Duration (Formatted)'];
     const rows = filteredEntries.map(entry => {
       const project = projects.find(p => p.id === entry.projectId);
-      // Project name fallback
       const projName = project ? project.name : 'No Project';
       const clientName = project ? (projects.find(c => c.id === project.clientId)?.name || 'No Client') : 'No Client';
+      const member = teamMembers.find(m => m.id === entry.userId);
+      const memberName = member ? member.name : 'Jane Doe';
       const tagsStr = (entry.tags || []).join('; ');
       
       const formatTime = (iso) => new Date(iso).toLocaleString();
@@ -216,6 +221,7 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
         `"${(entry.description || 'No Description').replace(/"/g, '""')}"`,
         `"${projName.replace(/"/g, '""')}"`,
         `"${clientName.replace(/"/g, '""')}"`,
+        `"${memberName.replace(/"/g, '""')}"`,
         `"${tagsStr.replace(/"/g, '""')}"`,
         entry.billable ? 'Yes' : 'No',
         `"${formatTime(entry.startTime)}"`,
@@ -227,7 +233,6 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
 
     const csvContent = [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
     
-    // Trigger download
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -243,11 +248,10 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
   return (
     <div className="animate-slide-in flex-col" style={{ gap: '32px', position: 'relative' }}>
       
-      {/* HEADER ROW WITH CSV EXPORTER */}
+      {/* HEADER ROW */}
       <div className="flex justify-between items-center" style={{ flexWrap: 'wrap', gap: '16px' }}>
         <h1>Reports & Analytics</h1>
         
-        {/* Only enable Export button if not paywalled */}
         <button 
           onClick={exportToCSV}
           disabled={showPaywall} 
@@ -259,7 +263,7 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
         </button>
       </div>
 
-      {/* DATE RANGE FILTER CONTROL BAR */}
+      {/* FILTER CONTROL BAR */}
       <div className="glass-card flex items-center justify-between" style={{
         padding: '12px 20px',
         background: 'var(--bg-secondary)',
@@ -268,29 +272,56 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
         flexWrap: 'wrap',
         gap: '16px'
       }}>
-        {/* Quick select range */}
-        <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
-          {['today', 'yesterday', 'week', 'month', 'custom'].map((mode) => (
-            <button
-              key={mode}
-              className="btn"
+        {/* Date Ranges & Team selectors */}
+        <div className="flex items-center gap-4" style={{ flexWrap: 'wrap' }}>
+          {/* Quick select range */}
+          <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
+            {['today', 'yesterday', 'week', 'month', 'custom'].map((mode) => (
+              <button
+                key={mode}
+                className="btn"
+                disabled={showPaywall}
+                style={{
+                  padding: '6px 12px',
+                  fontSize: '13px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: dateRangeMode === mode ? 'var(--bg-active)' : 'transparent',
+                  color: dateRangeMode === mode ? 'var(--text-primary)' : 'var(--text-secondary)',
+                  border: dateRangeMode === mode ? '1px solid var(--border-light)' : '1px solid transparent',
+                  cursor: 'pointer',
+                  transition: 'var(--transition-premium)',
+                  textTransform: 'capitalize'
+                }}
+                onClick={() => setDateRangeMode(mode)}
+              >
+                {mode === 'week' ? 'This Week' : mode === 'month' ? 'Last 30 Days' : mode}
+              </button>
+            ))}
+          </div>
+
+          {/* Team Member selection filter */}
+          <div className="flex items-center gap-1.5" style={{ borderLeft: '1px solid var(--border-color)', paddingLeft: '16px' }}>
+            <Users size={14} style={{ color: 'var(--text-secondary)' }} />
+            <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Member:</span>
+            <select
+              className="form-input"
               disabled={showPaywall}
               style={{
-                padding: '6px 12px',
-                fontSize: '13px',
-                borderRadius: 'var(--radius-sm)',
-                background: dateRangeMode === mode ? 'var(--bg-active)' : 'transparent',
-                color: dateRangeMode === mode ? 'var(--text-primary)' : 'var(--text-secondary)',
-                border: dateRangeMode === mode ? '1px solid var(--border-light)' : '1px solid transparent',
-                cursor: 'pointer',
-                transition: 'var(--transition-premium)',
-                textTransform: 'capitalize'
+                padding: '4px 8px',
+                fontSize: '12px',
+                height: '32px',
+                width: '150px',
+                background: 'var(--bg-primary)'
               }}
-              onClick={() => setDateRangeMode(mode)}
+              value={filterUserId}
+              onChange={(e) => setFilterUserId(e.target.value)}
             >
-              {mode === 'week' ? 'This Week' : mode === 'month' ? 'Last 30 Days' : mode}
-            </button>
-          ))}
+              <option value="">All Team Members</option>
+              {teamMembers.map(m => (
+                <option key={m.id} value={m.id}>{m.name} ({m.role})</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Custom Range Fields */}
@@ -315,7 +346,7 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
         )}
       </div>
 
-      {/* RENDER PAYWALL OVERLAY IF ON FREE TIER SIMULATION */}
+      {/* PAYWALL BLUR */}
       {showPaywall && (
         <div style={{
           position: 'absolute',
@@ -375,7 +406,7 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
         </div>
       )}
 
-      {/* DASHBOARD CONTENT (BLURRED IF PAYWALL ACTIVE) */}
+      {/* DASHBOARD CHARTS */}
       <div style={{
         display: 'flex',
         flexDirection: 'column',
@@ -385,13 +416,12 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
         userSelect: showPaywall ? 'none' : 'auto',
         transition: 'var(--transition-premium)'
       }}>
-        {/* SUMMARY STATISTICS CARDS */}
+        {/* SUMMARY CARDS */}
         <div style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
           gap: '20px'
         }}>
-          {/* Total Time */}
           <div className="glass-card flex items-center gap-4">
             <div style={{
               padding: '12px',
@@ -407,7 +437,6 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
             </div>
           </div>
 
-          {/* Billable Time */}
           <div className="glass-card flex items-center gap-4">
             <div style={{
               padding: '12px',
@@ -423,7 +452,6 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
             </div>
           </div>
 
-          {/* Earnings */}
           <div className="glass-card flex items-center gap-4">
             <div style={{
               padding: '12px',
@@ -441,7 +469,6 @@ export default function ReportsView({ timeEntries, projects, userPlan, workspace
             </div>
           </div>
 
-          {/* Projects */}
           <div className="glass-card flex items-center gap-4">
             <div style={{
               padding: '12px',

@@ -6,6 +6,7 @@ import TagsView from './components/TagsView';
 import ReportsView from './components/ReportsView';
 import ClientsView from './components/ClientsView';
 import SettingsView from './components/SettingsView';
+import TeamView from './components/TeamView';
 
 // CONSTANTS FOR LOCAL STORAGE KEYS
 const STORAGE_ENTRIES = 'trakr_entries';
@@ -16,6 +17,12 @@ const STORAGE_ACTIVE_TIMER = 'trakr_active_timer';
 const STORAGE_THEME = 'trakr_theme';
 const STORAGE_USER_PLAN = 'trakr_user_plan';
 const STORAGE_WORKSPACE_CONFIG = 'trakr_workspace_config';
+const STORAGE_TASKS = 'trakr_tasks';
+const STORAGE_TEAM = 'trakr_team_members';
+
+// Default owner profile seed
+const defaultOwner = { id: 'jane_doe_owner', name: 'Jane Doe', email: 'jane.doe@trakr.app', role: 'Owner' };
+const defaultMember = { id: 'm1_alex', name: 'Alex Smith', email: 'alex@trakr.app', role: 'Member' };
 
 export default function App() {
   // Navigation & Theme
@@ -24,7 +31,7 @@ export default function App() {
     return localStorage.getItem(STORAGE_THEME) || 'dark';
   });
 
-  // Core Data States (Load from Local Storage or default to empty)
+  // Core Data States (Load from Local Storage or default to empty/seed)
   const [projects, setProjects] = useState(() => {
     const saved = localStorage.getItem(STORAGE_PROJECTS);
     return saved ? JSON.parse(saved) : [];
@@ -48,6 +55,18 @@ export default function App() {
   const [activeTimer, setActiveTimer] = useState(() => {
     const saved = localStorage.getItem(STORAGE_ACTIVE_TIMER);
     return saved ? JSON.parse(saved) : null;
+  });
+
+  // Project Sub-tasks State
+  const [tasks, setTasks] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_TASKS);
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  // Team Members State (jane is Owner, Alex is preseeded)
+  const [teamMembers, setTeamMembers] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_TEAM);
+    return saved ? JSON.parse(saved) : [defaultOwner, defaultMember];
   });
 
   // Workspace Configurations (Name, Currency, Default Rate)
@@ -77,6 +96,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_ENTRIES, JSON.stringify(timeEntries));
   }, [timeEntries]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_TASKS, JSON.stringify(tasks));
+  }, [tasks]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_TEAM, JSON.stringify(teamMembers));
+  }, [teamMembers]);
 
   useEffect(() => {
     if (activeTimer) {
@@ -133,6 +160,101 @@ export default function App() {
     };
   }, [activeTimer]);
 
+  // SYNTHESIZER AUDIO CHIMES USING WEB AUDIO API
+  const playStartChime = () => {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      
+      const now = ctx.currentTime;
+      osc.frequency.setValueAtTime(523.25, now); // C5
+      osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
+      osc.frequency.setValueAtTime(783.99, now + 0.16); // G5
+      
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+      
+      osc.start(now);
+      osc.stop(now + 0.3);
+    } catch (err) {
+      console.warn('Audio Context failed to initialize', err);
+    }
+  };
+
+  const playStopChime = () => {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      
+      const now = ctx.currentTime;
+      osc.frequency.setValueAtTime(783.99, now); // G5
+      osc.frequency.setValueAtTime(659.25, now + 0.08); // E5
+      osc.frequency.setValueAtTime(523.25, now + 0.16); // C5
+      
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+      
+      osc.start(now);
+      osc.stop(now + 0.3);
+    } catch (err) {
+      console.warn('Audio Context failed to initialize', err);
+    }
+  };
+
+  // GLOBAL KEYBOARD SHORTCUTS LISTENER
+  useEffect(() => {
+    const handleGlobalKeys = (e) => {
+      const active = document.activeElement;
+      const isInput = active && (
+        active.tagName === 'INPUT' || 
+        active.tagName === 'TEXTAREA' || 
+        active.tagName === 'SELECT' || 
+        active.contentEditable === 'true'
+      );
+      if (isInput) return;
+      
+      // Spacebar: Start / Stop active tracking
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (activeTimer) {
+          stopTimer();
+        } else {
+          startTimer({
+            description: '',
+            projectId: '',
+            tags: [],
+            billable: false
+          });
+        }
+      }
+
+      // Digit Keys: View Routing (1 to 7)
+      const viewKeys = {
+        'Digit1': 'timer',
+        'Digit2': 'projects',
+        'Digit3': 'clients',
+        'Digit4': 'tags',
+        'Digit5': 'reports',
+        'Digit6': 'settings',
+        'Digit7': 'team'
+      };
+
+      if (viewKeys[e.code]) {
+        e.preventDefault();
+        setCurrentView(viewKeys[e.code]);
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeys);
+    return () => window.removeEventListener('keydown', handleGlobalKeys);
+  }, [activeTimer, projects]);
+
   // View / Mode actions
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
@@ -155,6 +277,8 @@ export default function App() {
     localStorage.removeItem(STORAGE_THEME);
     localStorage.removeItem(STORAGE_WORKSPACE_CONFIG);
     localStorage.removeItem(STORAGE_USER_PLAN);
+    localStorage.removeItem(STORAGE_TASKS);
+    localStorage.removeItem(STORAGE_TEAM);
     window.location.reload();
   };
 
@@ -177,14 +301,44 @@ export default function App() {
 
   const deleteProject = (projectId) => {
     setProjects(prev => prev.filter(p => p.id !== projectId));
+    // Clear tasks of deleted project
+    setTasks(prev => prev.filter(t => t.projectId !== projectId));
+    
     setTimeEntries(prev => prev.map(entry => {
       if (entry.projectId === projectId) {
-        return { ...entry, projectId: '' };
+        return { ...entry, projectId: '', taskId: '' };
       }
       return entry;
     }));
+    
     if (activeTimer && activeTimer.projectId === projectId) {
-      setActiveTimer(prev => ({ ...prev, ...{ projectId: '' } }));
+      setActiveTimer(prev => ({ ...prev, projectId: '', taskId: '' }));
+    }
+  };
+
+  // Tasks actions
+  const addTask = (projectId, taskName) => {
+    const newTask = {
+      id: 'task_' + Math.random().toString(36).substr(2, 9),
+      name: taskName,
+      projectId
+    };
+    setTasks(prev => [...prev, newTask]);
+    return newTask;
+  };
+
+  const deleteTask = (taskId) => {
+    setTasks(prev => prev.filter(t => t.id !== taskId));
+    // Clear entry task associations
+    setTimeEntries(prev => prev.map(entry => {
+      if (entry.taskId === taskId) {
+        return { ...entry, taskId: '' };
+      }
+      return entry;
+    }));
+    
+    if (activeTimer && activeTimer.taskId === taskId) {
+      setActiveTimer(prev => ({ ...prev, taskId: '' }));
     }
   };
 
@@ -223,7 +377,6 @@ export default function App() {
 
   // Clients actions
   const addClient = (clientData) => {
-    // clientData can be just a name or object with email/address
     const newClient = {
       id: 'client_' + Math.random().toString(36).substr(2, 9),
       name: typeof clientData === 'string' ? clientData : clientData.name,
@@ -244,25 +397,54 @@ export default function App() {
     }));
   };
 
+  // Team actions
+  const addTeamMember = (memberData) => {
+    const newMember = {
+      id: 'member_' + Math.random().toString(36).substr(2, 9),
+      name: memberData.name,
+      email: memberData.email,
+      role: memberData.role
+    };
+    setTeamMembers(prev => [...prev, newMember]);
+    return newMember;
+  };
+
+  const deleteTeamMember = (memberId) => {
+    setTeamMembers(prev => prev.filter(m => m.id !== memberId));
+    // Re-assign deleted member entries to Owner Jane Doe
+    setTimeEntries(prev => prev.map(entry => {
+      if (entry.userId === memberId) {
+        return { ...entry, userId: 'jane_doe_owner' };
+      }
+      return entry;
+    }));
+  };
+
   // Timer actions
   const startTimer = (details) => {
     if (activeTimer) {
       stopTimer(activeTimer);
     }
     
+    playStartChime();
+    
     const newActive = {
       id: 'time_' + Math.random().toString(36).substr(2, 9),
       description: details.description || '',
       projectId: details.projectId || '',
+      taskId: details.taskId || '',
       tags: details.tags || [],
       billable: details.billable || false,
-      startTime: details.startTime || new Date().toISOString()
+      startTime: details.startTime || new Date().toISOString(),
+      userId: 'jane_doe_owner' // Default active user (owner Jane)
     };
     setActiveTimer(newActive);
   };
 
   const stopTimer = (updatedDetails = {}) => {
     if (!activeTimer) return;
+    
+    playStopChime();
     
     const endTime = new Date().toISOString();
     const duration = Math.floor((new Date(endTime).getTime() - new Date(activeTimer.startTime).getTime()) / 1000);
@@ -271,11 +453,13 @@ export default function App() {
       id: activeTimer.id,
       description: updatedDetails.description !== undefined ? updatedDetails.description : activeTimer.description,
       projectId: updatedDetails.projectId !== undefined ? updatedDetails.projectId : activeTimer.projectId,
+      taskId: updatedDetails.taskId !== undefined ? updatedDetails.taskId : activeTimer.taskId,
       tags: updatedDetails.tags !== undefined ? updatedDetails.tags : activeTimer.tags,
       billable: updatedDetails.billable !== undefined ? updatedDetails.billable : activeTimer.billable,
       startTime: activeTimer.startTime,
       endTime: endTime,
-      duration: duration > 0 ? duration : 1
+      duration: duration > 0 ? duration : 1,
+      userId: activeTimer.userId || 'jane_doe_owner'
     };
     
     setTimeEntries(prev => [finalEntry, ...prev]);
@@ -315,6 +499,8 @@ export default function App() {
             projects={projects}
             tags={tags}
             clients={clients}
+            tasks={tasks}
+            teamMembers={teamMembers}
             addProject={addProject}
             addTag={addTag}
             addClient={addClient}
@@ -333,6 +519,9 @@ export default function App() {
           <ProjectsView
             projects={projects}
             clients={clients}
+            tasks={tasks}
+            addTask={addTask}
+            deleteTask={deleteTask}
             addProject={addProject}
             deleteProject={deleteProject}
             timeEntries={timeEntries}
@@ -356,6 +545,7 @@ export default function App() {
             deleteClient={deleteClient}
             projects={projects}
             timeEntries={timeEntries}
+            workspaceConfig={workspaceConfig}
           />
         );
       case 'reports':
@@ -363,6 +553,7 @@ export default function App() {
           <ReportsView
             timeEntries={timeEntries}
             projects={projects}
+            teamMembers={teamMembers}
             userPlan={userPlan}
             workspaceConfig={workspaceConfig}
           />
@@ -373,6 +564,16 @@ export default function App() {
             workspaceConfig={workspaceConfig}
             updateWorkspaceConfig={updateWorkspaceConfig}
             clearAllData={clearAllData}
+          />
+        );
+      case 'team':
+        return (
+          <TeamView
+            teamMembers={teamMembers}
+            addTeamMember={addTeamMember}
+            deleteTeamMember={deleteTeamMember}
+            timeEntries={timeEntries}
+            projects={projects}
           />
         );
       default:

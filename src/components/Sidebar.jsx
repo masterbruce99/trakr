@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Layers, Tag, BarChart2, Sun, Moon, Sparkles, Briefcase, ShieldCheck, Settings } from 'lucide-react';
+import { Clock, Layers, Tag, BarChart2, Sun, Moon, Sparkles, Briefcase, ShieldCheck, Settings, Users } from 'lucide-react';
 
 export default function Sidebar({ currentView, setCurrentView, theme, toggleTheme, userPlan, togglePlanMode, workspaceConfig }) {
   const navItems = [
@@ -8,6 +8,7 @@ export default function Sidebar({ currentView, setCurrentView, theme, toggleThem
     { id: 'clients', label: 'Clients', icon: Briefcase },
     { id: 'tags', label: 'Tags', icon: Tag },
     { id: 'reports', label: 'Reports', icon: BarChart2 },
+    { id: 'team', label: 'Team', icon: Users },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 

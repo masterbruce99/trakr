@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, DollarSign, Clock, Layers, Briefcase, Sparkles } from 'lucide-react';
+import { Plus, Trash2, DollarSign, Clock, Layers, Briefcase, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
 import { formatDurationShort, formatCurrency } from '../utils';
 
 const PROJECT_COLORS = [
@@ -13,17 +13,20 @@ const PROJECT_COLORS = [
   '#6b778c'  // Slate Grey
 ];
 
-export default function ProjectsView({ projects, clients, addProject, deleteProject, timeEntries, userPlan, workspaceConfig }) {
+export default function ProjectsView({ projects, clients, tasks, addTask, deleteTask, addProject, deleteProject, timeEntries, userPlan, workspaceConfig }) {
   const [name, setName] = useState('');
   const [color, setColor] = useState(PROJECT_COLORS[0]);
   const [rate, setRate] = useState('0');
   const [selectedClientId, setSelectedClientId] = useState('');
   const [isCreating, setIsCreating] = useState(false);
 
+  // Track expanded tasks lists per project ID
+  const [expandedProjId, setExpandedProjId] = useState(null);
+  const [newTaskName, setNewTaskName] = useState({});
+
   const currencySymbol = workspaceConfig?.currency || '$';
 
   const formatCustomCurrency = (amount) => {
-    // Custom fallback to avoid hardcoding USD formatting
     return `${currencySymbol}${parseFloat(amount).toFixed(2)}`;
   };
 
@@ -45,6 +48,22 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
       setSelectedClientId('');
       setIsCreating(false);
     }
+  };
+
+  const handleAddTaskInline = (e, projectId) => {
+    e.preventDefault();
+    const taskName = newTaskName[projectId] || '';
+    if (!taskName.trim()) return;
+
+    addTask(projectId, taskName.trim());
+    setNewTaskName({
+      ...newTaskName,
+      [projectId]: ''
+    });
+  };
+
+  const toggleTasksExpand = (projectId) => {
+    setExpandedProjId(prev => prev === projectId ? null : projectId);
   };
 
   const getProjectStats = (projectId) => {
@@ -83,7 +102,6 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
       {isCreating && (
         <div style={{ marginBottom: '32px', maxWidth: '600px' }}>
           {hitLimit ? (
-            /* SIMULATED PRO PAYWALL BLOCKER FOR PROJECTS */
             <div className="glass-card flex-col items-center text-center animate-slide-in" style={{
               padding: '32px',
               border: '1px solid rgba(229,124,216,0.3)',
@@ -118,7 +136,6 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
               </div>
             </div>
           ) : (
-            /* PROJECT CREATOR FORM */
             <form onSubmit={handleSubmit} className="glass-card animate-slide-in">
               <h2 style={{ marginBottom: '16px' }}>Create New Project</h2>
               
@@ -208,14 +225,18 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
       {/* PROJECTS LISTING */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
-        gap: '20px'
+        gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+        gap: '20px',
+        alignItems: 'start'
       }}>
         {projects.map((project) => {
           const stats = getProjectStats(project.id);
           const client = clients.find(c => c.id === project.clientId);
+          const projectTasks = tasks.filter(t => t.projectId === project.id);
+          const isTasksExpanded = expandedProjId === project.id;
+          
           return (
-            <div key={project.id} className="glass-card flex flex-col justify-between" style={{ minHeight: '180px' }}>
+            <div key={project.id} className="glass-card flex flex-col justify-between" style={{ minHeight: '200px', gap: '16px' }}>
               <div>
                 <div className="flex items-center justify-between" style={{ marginBottom: '8px' }}>
                   <div className="flex-col">
@@ -229,7 +250,6 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
                       }} />
                       <h3 style={{ fontSize: '18px', fontWeight: '600' }}>{project.name}</h3>
                     </div>
-                    {/* Client display */}
                     {client && (
                       <span className="flex items-center gap-1" style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '20px', marginTop: '2px' }}>
                         <Briefcase size={10} />
@@ -270,6 +290,73 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* COLLAPSIBLE SUB-TASKS LIST SECTION */}
+              <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => toggleTasksExpand(project.id)}
+                  style={{
+                    width: '100%',
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--text-secondary)',
+                    fontSize: '13px',
+                    fontWeight: '600',
+                    display: 'flex',
+                    justifyContent: 'between',
+                    alignItems: 'center',
+                    cursor: 'pointer',
+                    padding: '4px 0'
+                  }}
+                >
+                  <span style={{ flex: 1, textAlign: 'left' }}>Sub-tasks ({projectTasks.length})</span>
+                  {isTasksExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                </button>
+
+                {isTasksExpanded && (
+                  <div className="animate-slide-in" style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {/* Add Task Inline Form */}
+                    <form onSubmit={(e) => handleAddTaskInline(e, project.id)} style={{ display: 'flex', gap: '6px' }}>
+                      <input
+                        type="text"
+                        placeholder="New task name..."
+                        className="form-input"
+                        style={{ fontSize: '12px', padding: '4px 8px', flex: 1 }}
+                        value={newTaskName[project.id] || ''}
+                        onChange={(e) => setNewTaskName({ ...newTaskName, [project.id]: e.target.value })}
+                      />
+                      <button type="submit" className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '12px' }}>
+                        <Plus size={12} />
+                      </button>
+                    </form>
+
+                    {/* Tasks listing */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '120px', overflowY: 'auto' }}>
+                      {projectTasks.map(t => (
+                        <div key={t.id} className="flex justify-between items-center" style={{ padding: '4px 8px', borderRadius: '4px', background: 'rgba(255,255,255,0.01)', fontSize: '12px' }}>
+                          <span>{t.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => deleteTask(t.id)}
+                            style={{
+                              border: 'none',
+                              background: 'none',
+                              color: 'var(--text-muted)',
+                              cursor: 'pointer',
+                              padding: '2px'
+                            }}
+                            onMouseEnter={(e) => e.currentTarget.style.color = 'var(--color-danger)'}
+                            onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {project.rate > 0 && stats.totalEarnings > 0 && (
