@@ -54,6 +54,34 @@ function writeDB(data) {
   }
 }
 
+// Dispatch webhook notifications in the background
+function dispatchWebhook(event, payload) {
+  const db = readDB();
+  const activeHooks = (db.webhooks || []).filter(w => w.event === '*' || w.event === event);
+  
+  if (activeHooks.length === 0) return;
+  
+  console.log(`[Webhook Dispatcher] Triggered event "${event}". Dispatching to ${activeHooks.length} active webhook(s).`);
+  
+  activeHooks.forEach(hook => {
+    fetch(hook.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event: event,
+        timestamp: new Date().toISOString(),
+        data: payload
+      })
+    })
+    .then(res => {
+      console.log(`[Webhook Dispatcher] Dispatched successfully to ${hook.url} (status: ${res.status})`);
+    })
+    .catch(err => {
+      console.error(`[Webhook Dispatcher] Failed to dispatch to ${hook.url}:`, err.message);
+    });
+  });
+}
+
 // ----------------------------------------------------
 // STANDARD TOGGL TRACK API v9 COMPATIBLE ROUTING PATHS
 // ----------------------------------------------------
@@ -93,6 +121,7 @@ app.post('/api/v9/workspaces/:workspace_id/time_entries', (req, res) => {
   
   db.entries = [newEntry, ...(db.entries || [])];
   writeDB(db);
+  dispatchWebhook('time_entry.started', newEntry);
   res.status(201).json(newEntry);
 });
 
@@ -112,6 +141,10 @@ app.put('/api/v9/workspaces/:workspace_id/time_entries/:time_entry_id', (req, re
   
   if (updatedEntry) {
     writeDB(db);
+    dispatchWebhook('time_entry.updated', updatedEntry);
+    if (req.body.endTime || (req.body.duration && req.body.duration > 0)) {
+      dispatchWebhook('time_entry.stopped', updatedEntry);
+    }
     res.json(updatedEntry);
   } else {
     res.status(404).json({ error: 'Time entry not found' });
@@ -127,6 +160,7 @@ app.delete('/api/v9/workspaces/:workspace_id/time_entries/:time_entry_id', (req,
   if (exists) {
     db.entries = db.entries.filter(e => e.id !== entryId);
     writeDB(db);
+    dispatchWebhook('time_entry.deleted', { id: entryId });
     res.json({ success: true });
   } else {
     res.status(404).json({ error: 'Time entry not found' });
@@ -305,6 +339,77 @@ app.put('/api/v9/workspaces/:workspace_id', (req, res) => {
   db.workspaceConfig = { ...db.workspaceConfig, ...req.body };
   writeDB(db);
   res.json(db.workspaceConfig);
+});
+
+// 17. GET WORKSPACE USERS (Toggl API v9 alias)
+app.get('/api/v9/workspaces/:workspace_id/workspace_users', (req, res) => {
+  const db = readDB();
+  res.json(db.teamMembers || []);
+});
+
+// 18. POST WORKSPACE USERS (Toggl API v9 alias)
+app.post('/api/v9/workspaces/:workspace_id/workspace_users', (req, res) => {
+  const db = readDB();
+  const newMember = {
+    id: req.body.id || 'member_' + Math.random().toString(36).substr(2, 9),
+    name: req.body.name,
+    email: req.body.email,
+    role: req.body.role || 'Member'
+  };
+  db.teamMembers = [...(db.teamMembers || []), newMember];
+  writeDB(db);
+  res.status(201).json(newMember);
+});
+
+// 19. DELETE WORKSPACE USER (Toggl API v9 alias)
+app.delete('/api/v9/workspaces/:workspace_id/workspace_users/:member_id', (req, res) => {
+  const db = readDB();
+  const memberId = req.params.member_id;
+  db.teamMembers = (db.teamMembers || []).filter(m => m.id !== memberId);
+  db.entries = (db.entries || []).map(entry => {
+    if (entry.userId === memberId) {
+      return { ...entry, userId: 'master_wayne_owner' };
+    }
+    return entry;
+  });
+  writeDB(db);
+  res.json({ success: true });
+});
+
+// 20. GET WEBHOOKS
+app.get('/api/v9/workspaces/:workspace_id/webhooks', (req, res) => {
+  const db = readDB();
+  res.json(db.webhooks || []);
+});
+
+// 21. CREATE WEBHOOK
+app.post('/api/v9/workspaces/:workspace_id/webhooks', (req, res) => {
+  const db = readDB();
+  const newWebhook = {
+    id: 'webhook_' + Math.random().toString(36).substr(2, 9),
+    url: req.body.url,
+    event: req.body.event || '*'
+  };
+  if (!newWebhook.url) {
+    return res.status(400).json({ error: 'URL is required' });
+  }
+  db.webhooks = [...(db.webhooks || []), newWebhook];
+  writeDB(db);
+  res.status(201).json(newWebhook);
+});
+
+// 22. DELETE WEBHOOK
+app.delete('/api/v9/workspaces/:workspace_id/webhooks/:webhook_id', (req, res) => {
+  const db = readDB();
+  const hookId = req.params.webhook_id;
+  const exists = db.webhooks?.some(w => w.id === hookId);
+  if (exists) {
+    db.webhooks = db.webhooks.filter(w => w.id !== hookId);
+    writeDB(db);
+    res.json({ success: true });
+  } else {
+    res.status(404).json({ error: 'Webhook not found' });
+  }
 });
 
 // ----------------------------------------------------

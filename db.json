@@ -1,8 +1,8 @@
 {
-  "entries": [],
   "projects": [],
   "tags": [],
   "clients": [],
+  "entries": [],
   "tasks": [],
   "teamMembers": [
     {
@@ -24,5 +24,6 @@
     "defaultRate": 0,
     "weeklyTarget": 40
   },
-  "starredEntries": []
+  "starredEntries": [],
+  "webhooks": []
 }

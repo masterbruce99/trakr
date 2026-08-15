@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
-import { Settings, Save, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Settings, Save, AlertTriangle, RefreshCw, Globe, Plus, Trash2, Activity } from 'lucide-react';
 
-export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, clearAllData }) {
+export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, clearAllData, webhooks = [], setWebhooks }) {
   const [name, setName] = useState(workspaceConfig.name || "Wayne's Workspace");
   const [currency, setCurrency] = useState(workspaceConfig.currency || '$');
   const [defaultRate, setDefaultRate] = useState(workspaceConfig.defaultRate || 0);
   const [weeklyTarget, setWeeklyTarget] = useState(workspaceConfig.weeklyTarget || 40);
+
+  // Webhooks Local Forms State
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [webhookEvent, setWebhookEvent] = useState('*');
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -16,6 +20,41 @@ export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, c
       weeklyTarget: parseInt(weeklyTarget) || 40
     });
     alert('Settings saved successfully!');
+  };
+
+  const handleRegisterWebhook = (e) => {
+    e.preventDefault();
+    if (!webhookUrl.trim()) return;
+    const newHook = {
+      id: 'webhook_' + Math.random().toString(36).substr(2, 9),
+      url: webhookUrl.trim(),
+      event: webhookEvent
+    };
+    setWebhooks(prev => [...prev, newHook]);
+    setWebhookUrl('');
+    setWebhookEvent('*');
+  };
+
+  const handleDeleteWebhook = (hookId) => {
+    setWebhooks(prev => prev.filter(w => w.id !== hookId));
+  };
+
+  const handleTestWebhook = async (url) => {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        mode: 'no-cors', // Allow local/cross-origin posts to trigger webhook listeners silently
+        body: JSON.stringify({
+          event: 'time_entry.test',
+          timestamp: new Date().toISOString(),
+          data: { message: "Test notification from trakr. app backend." }
+        })
+      });
+      alert(`Test payload dispatched successfully to: ${url}`);
+    } catch (err) {
+      alert(`Failed to connect to webhook target: ${err.message}`);
+    }
   };
 
   const handleWipe = () => {
@@ -101,6 +140,93 @@ export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, c
           <span>Save Settings</span>
         </button>
       </form>
+
+      {/* Webhooks & API Integrations */}
+      <div className="glass-card flex-col" style={{ gap: '20px', marginBottom: '32px' }}>
+        <h2 style={{ fontSize: '18px', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+          <Globe size={20} style={{ color: 'var(--color-accent)' }} />
+          <span>Webhooks & API Integrations</span>
+        </h2>
+        <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: '1.5' }}>
+          Configure background notifications. Whenever a time log starts, stops, or is deleted, our server dispatches an HTTP POST payload to your registered URLs.
+        </p>
+
+        <form onSubmit={handleRegisterWebhook} className="flex-col" style={{ gap: '12px', background: 'rgba(255,255,255,0.01)', padding: '16px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)' }}>
+          <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)' }}>Add Webhook URL</div>
+          <div className="flex" style={{ gap: '12px', flexWrap: 'wrap' }}>
+            <input
+              type="url"
+              placeholder="https://your-service.com/webhook"
+              className="form-input"
+              style={{ flex: 1, minWidth: '220px' }}
+              value={webhookUrl}
+              onChange={(e) => setWebhookUrl(e.target.value)}
+              required
+            />
+            <select
+              className="form-input"
+              style={{ width: '180px', background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+              value={webhookEvent}
+              onChange={(e) => setWebhookEvent(e.target.value)}
+            >
+              <option value="*">All Events (*)</option>
+              <option value="time_entry.started">Time Entry Started</option>
+              <option value="time_entry.stopped">Time Entry Stopped</option>
+              <option value="time_entry.deleted">Time Entry Deleted</option>
+            </select>
+            <button type="submit" className="btn btn-primary" style={{ height: '38px' }}>
+              <Plus size={14} />
+              <span>Add Hook</span>
+            </button>
+          </div>
+        </form>
+
+        {/* Active Webhooks List */}
+        <div className="flex-col" style={{ gap: '10px' }}>
+          <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)' }}>Active Webhooks ({webhooks.length})</div>
+          {webhooks.length === 0 ? (
+            <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px 0' }}>No active webhooks configured.</div>
+          ) : (
+            <div className="flex-col" style={{ gap: '8px' }}>
+              {webhooks.map(hook => (
+                <div key={hook.id} className="flex justify-between items-center" style={{
+                  padding: '10px 14px',
+                  background: 'rgba(255,255,255,0.02)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: '13px',
+                  flexWrap: 'wrap',
+                  gap: '12px'
+                }}>
+                  <div className="flex-col" style={{ flex: 1, minWidth: '180px', gap: '4px' }}>
+                    <span style={{ fontFamily: 'monospace', color: 'var(--text-primary)', wordBreak: 'break-all' }}>{hook.url}</span>
+                    <span style={{ fontSize: '11px', color: 'var(--color-accent)', fontWeight: '600' }}>Trigger: {hook.event}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-secondary flex items-center gap-1.5"
+                      style={{ padding: '6px 12px', fontSize: '11px' }}
+                      onClick={() => handleTestWebhook(hook.url)}
+                    >
+                      <Activity size={12} />
+                      <span>Test Connection</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '6px' }}
+                      onClick={() => handleDeleteWebhook(hook.id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Danger Zone Wiping Database */}
       <div className="glass-card flex-col" style={{

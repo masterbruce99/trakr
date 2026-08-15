@@ -21,6 +21,7 @@ const STORAGE_WORKSPACE_CONFIG = 'trakr_workspace_config';
 const STORAGE_TASKS = 'trakr_tasks';
 const STORAGE_TEAM = 'trakr_team_members';
 const STORAGE_STARRED = 'trakr_starred_entries';
+const STORAGE_WEBHOOKS = 'trakr_webhooks';
 
 // Default owner profile seed
 const defaultOwner = { id: 'master_wayne_owner', name: 'Master Wayne', email: 'wayne@trakr.app', role: 'Owner' };
@@ -77,6 +78,12 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
+  // Webhooks Configuration State
+  const [webhooks, setWebhooks] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_WEBHOOKS);
+    return saved ? JSON.parse(saved) : [];
+  });
+
   // Workspace Configurations (Name, Currency, Default Rate)
   const [workspaceConfig, setWorkspaceConfig] = useState(() => {
     const saved = localStorage.getItem(STORAGE_WORKSPACE_CONFIG);
@@ -103,6 +110,7 @@ export default function App() {
         if (remoteDB.teamMembers) setTeamMembers(remoteDB.teamMembers);
         if (remoteDB.workspaceConfig) setWorkspaceConfig(remoteDB.workspaceConfig);
         if (remoteDB.starredEntries) setStarredEntries(remoteDB.starredEntries);
+        if (remoteDB.webhooks) setWebhooks(remoteDB.webhooks);
       }
     }
     loadData();
@@ -123,7 +131,8 @@ export default function App() {
       tasks,
       teamMembers,
       workspaceConfig,
-      starredEntries
+      starredEntries,
+      webhooks
     };
     
     const delayDebounce = setTimeout(() => {
@@ -131,7 +140,7 @@ export default function App() {
     }, 600);
 
     return () => clearTimeout(delayDebounce);
-  }, [projects, tags, clients, timeEntries, tasks, teamMembers, workspaceConfig, starredEntries]);
+  }, [projects, tags, clients, timeEntries, tasks, teamMembers, workspaceConfig, starredEntries, webhooks]);
 
   // Persist States to Local Storage
   useEffect(() => {
@@ -161,6 +170,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_STARRED, JSON.stringify(starredEntries));
   }, [starredEntries]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_WEBHOOKS, JSON.stringify(webhooks));
+  }, [webhooks]);
 
   useEffect(() => {
     if (activeTimer) {
@@ -337,6 +350,7 @@ export default function App() {
     localStorage.removeItem(STORAGE_TASKS);
     localStorage.removeItem(STORAGE_TEAM);
     localStorage.removeItem(STORAGE_STARRED);
+    localStorage.removeItem(STORAGE_WEBHOOKS);
     window.location.reload();
   };
 
@@ -643,6 +657,8 @@ export default function App() {
             workspaceConfig={workspaceConfig}
             updateWorkspaceConfig={updateWorkspaceConfig}
             clearAllData={clearAllData}
+            webhooks={webhooks}
+            setWebhooks={setWebhooks}
           />
         );
       case 'team':
