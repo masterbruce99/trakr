@@ -1,20 +1,26 @@
 import React from 'react';
-import { Clock, Layers, Tag, BarChart2, Sun, Moon, Sparkles, Briefcase, ShieldCheck } from 'lucide-react';
+import { Clock, Layers, Tag, BarChart2, Sun, Moon, Sparkles, Briefcase, ShieldCheck, Settings } from 'lucide-react';
 
-export default function Sidebar({ currentView, setCurrentView, theme, toggleTheme, userPlan, togglePlanMode }) {
+export default function Sidebar({ currentView, setCurrentView, theme, toggleTheme, userPlan, togglePlanMode, workspaceConfig }) {
   const navItems = [
     { id: 'timer', label: 'Timer', icon: Clock },
     { id: 'projects', label: 'Projects', icon: Layers },
     { id: 'clients', label: 'Clients', icon: Briefcase },
     { id: 'tags', label: 'Tags', icon: Tag },
     { id: 'reports', label: 'Reports', icon: BarChart2 },
+    { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
   return (
     <aside className="sidebar">
-      <div className="sidebar-logo">
-        <Sparkles size={22} className="animate-pulse" />
-        trakr<span>.</span>
+      <div className="sidebar-logo" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', marginBottom: '32px' }}>
+        <div className="flex items-center gap-2">
+          <Sparkles size={22} className="animate-pulse" />
+          <span style={{ fontSize: '20px', fontWeight: '700' }}>trakr<span>.</span></span>
+        </div>
+        <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)', paddingLeft: '8px', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', whiteSpace: 'nowrap' }}>
+          {workspaceConfig.name || "Jane's Workspace"}
+        </span>
       </div>
 
       <nav className="nav-links">
@@ -75,7 +81,6 @@ export default function Sidebar({ currentView, setCurrentView, theme, toggleThem
           </div>
         </div>
 
-        {/* PAYWALL SIMULATOR BUTTON (ONLY VISIBLE FOR THE OWNER JANE DOE) */}
         <button 
           onClick={togglePlanMode}
           className="btn"

@@ -13,12 +13,19 @@ const PROJECT_COLORS = [
   '#6b778c'  // Slate Grey
 ];
 
-export default function ProjectsView({ projects, clients, addProject, deleteProject, timeEntries, userPlan }) {
+export default function ProjectsView({ projects, clients, addProject, deleteProject, timeEntries, userPlan, workspaceConfig }) {
   const [name, setName] = useState('');
   const [color, setColor] = useState(PROJECT_COLORS[0]);
   const [rate, setRate] = useState('0');
   const [selectedClientId, setSelectedClientId] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+
+  const currencySymbol = workspaceConfig?.currency || '$';
+
+  const formatCustomCurrency = (amount) => {
+    // Custom fallback to avoid hardcoding USD formatting
+    return `${currencySymbol}${parseFloat(amount).toFixed(2)}`;
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -105,8 +112,8 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
                 <button type="button" className="btn btn-secondary" onClick={() => setIsCreating(false)}>
                   Go Back
                 </button>
-                <button type="button" className="btn btn-primary" onClick={() => alert("Simulation Paywall: In a production environment, this opens the Stripe billing checkout portal.")}>
-                  Upgrade for $10/mo
+                <button type="button" className="btn btn-primary" onClick={() => alert("Simulation Paywall: In a production environment, this opens the billing checkout portal.")}>
+                  Upgrade for {currencySymbol}10/mo
                 </button>
               </div>
             </div>
@@ -144,9 +151,11 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
               </div>
 
               <div className="form-group">
-                <label className="form-label">Hourly Billing Rate ($)</label>
+                <label className="form-label">Hourly Billing Rate ({currencySymbol})</label>
                 <div style={{ position: 'relative' }}>
-                  <DollarSign size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-secondary)' }} />
+                  <span style={{ position: 'absolute', left: '14px', top: '12px', color: 'var(--text-secondary)', fontWeight: '600' }}>
+                    {currencySymbol}
+                  </span>
                   <input
                     type="number"
                     className="form-input"
@@ -254,8 +263,10 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
                   </div>
                   {project.rate > 0 && (
                     <div className="flex items-center gap-2">
-                      <DollarSign size={14} style={{ color: 'var(--text-muted)' }} />
-                      <span>Rate: <strong>{formatCurrency(project.rate)}/hr</strong></span>
+                      <span style={{ color: 'var(--text-muted)', width: '14px', display: 'inline-block', textAlign: 'center', fontWeight: 'bold' }}>
+                        {currencySymbol}
+                      </span>
+                      <span>Rate: <strong>{formatCustomCurrency(project.rate)}/hr</strong></span>
                     </div>
                   )}
                 </div>
@@ -271,7 +282,7 @@ export default function ProjectsView({ projects, clients, addProject, deleteProj
                   fontSize: '14px'
                 }}>
                   <span style={{ color: 'var(--text-muted)' }}>Billable Amount:</span>
-                  <span style={{ fontWeight: '600', color: 'var(--color-success)' }}>{formatCurrency(stats.totalEarnings)}</span>
+                  <span style={{ fontWeight: '600', color: 'var(--color-success)' }}>{formatCustomCurrency(stats.totalEarnings)}</span>
                 </div>
               )}
             </div>

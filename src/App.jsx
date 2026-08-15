@@ -5,6 +5,7 @@ import ProjectsView from './components/ProjectsView';
 import TagsView from './components/TagsView';
 import ReportsView from './components/ReportsView';
 import ClientsView from './components/ClientsView';
+import SettingsView from './components/SettingsView';
 
 // CONSTANTS FOR LOCAL STORAGE KEYS
 const STORAGE_ENTRIES = 'trakr_entries';
@@ -14,6 +15,7 @@ const STORAGE_CLIENTS = 'trakr_clients';
 const STORAGE_ACTIVE_TIMER = 'trakr_active_timer';
 const STORAGE_THEME = 'trakr_theme';
 const STORAGE_USER_PLAN = 'trakr_user_plan';
+const STORAGE_WORKSPACE_CONFIG = 'trakr_workspace_config';
 
 export default function App() {
   // Navigation & Theme
@@ -46,6 +48,12 @@ export default function App() {
   const [activeTimer, setActiveTimer] = useState(() => {
     const saved = localStorage.getItem(STORAGE_ACTIVE_TIMER);
     return saved ? JSON.parse(saved) : null;
+  });
+
+  // Workspace Configurations (Name, Currency, Default Rate)
+  const [workspaceConfig, setWorkspaceConfig] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_WORKSPACE_CONFIG);
+    return saved ? JSON.parse(saved) : { name: "Jane's Workspace", currency: '$', defaultRate: 0 };
   });
 
   // Plan Mode ('owner' = full free override, 'simulated_free' = paywalled standard plan)
@@ -86,6 +94,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_USER_PLAN, userPlan);
   }, [userPlan]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_WORKSPACE_CONFIG, JSON.stringify(workspaceConfig));
+  }, [workspaceConfig]);
 
   // LIVE TAB TITLE TICKER FOR ACTIVE TIMER
   useEffect(() => {
@@ -130,16 +142,33 @@ export default function App() {
     setUserPlan(prev => prev === 'owner' ? 'simulated_free' : 'owner');
   };
 
+  const updateWorkspaceConfig = (updatedFields) => {
+    setWorkspaceConfig(prev => ({ ...prev, ...updatedFields }));
+  };
+
+  const clearAllData = () => {
+    localStorage.removeItem(STORAGE_PROJECTS);
+    localStorage.removeItem(STORAGE_TAGS);
+    localStorage.removeItem(STORAGE_CLIENTS);
+    localStorage.removeItem(STORAGE_ENTRIES);
+    localStorage.removeItem(STORAGE_ACTIVE_TIMER);
+    localStorage.removeItem(STORAGE_THEME);
+    localStorage.removeItem(STORAGE_WORKSPACE_CONFIG);
+    localStorage.removeItem(STORAGE_USER_PLAN);
+    window.location.reload();
+  };
+
   // Projects actions
   const addProject = (projectData) => {
     if (userPlan === 'simulated_free' && projects.length >= 3) {
-      alert("You have reached the Free Plan limit of 3 projects. Toggle Owner Mode or upgrade to unlock unlimited projects!");
+      alert("You have reached the Free Plan limit of 3 projects. Toggle Owner Mode in the sidebar or upgrade to unlock unlimited projects!");
       return null;
     }
 
     const newProject = {
       id: 'proj_' + Math.random().toString(36).substr(2, 9),
       clientId: '',
+      rate: workspaceConfig.defaultRate || 0,
       ...projectData
     };
     setProjects(prev => [...prev, newProject]);
@@ -193,10 +222,13 @@ export default function App() {
   };
 
   // Clients actions
-  const addClient = (name) => {
+  const addClient = (clientData) => {
+    // clientData can be just a name or object with email/address
     const newClient = {
       id: 'client_' + Math.random().toString(36).substr(2, 9),
-      name
+      name: typeof clientData === 'string' ? clientData : clientData.name,
+      email: clientData.email || '',
+      address: clientData.address || ''
     };
     setClients(prev => [...prev, newClient]);
     return newClient;
@@ -204,7 +236,6 @@ export default function App() {
 
   const deleteClient = (clientId) => {
     setClients(prev => prev.filter(c => c.id !== clientId));
-    // Dissociate projects from deleted client
     setProjects(prev => prev.map(proj => {
       if (proj.clientId === clientId) {
         return { ...proj, clientId: '' };
@@ -294,6 +325,7 @@ export default function App() {
             startTimer={startTimer}
             stopTimer={stopTimer}
             userPlan={userPlan}
+            workspaceConfig={workspaceConfig}
           />
         );
       case 'projects':
@@ -305,6 +337,7 @@ export default function App() {
             deleteProject={deleteProject}
             timeEntries={timeEntries}
             userPlan={userPlan}
+            workspaceConfig={workspaceConfig}
           />
         );
       case 'tags':
@@ -331,6 +364,15 @@ export default function App() {
             timeEntries={timeEntries}
             projects={projects}
             userPlan={userPlan}
+            workspaceConfig={workspaceConfig}
+          />
+        );
+      case 'settings':
+        return (
+          <SettingsView
+            workspaceConfig={workspaceConfig}
+            updateWorkspaceConfig={updateWorkspaceConfig}
+            clearAllData={clearAllData}
           />
         );
       default:
@@ -347,6 +389,7 @@ export default function App() {
         toggleTheme={toggleTheme}
         userPlan={userPlan}
         togglePlanMode={togglePlanMode}
+        workspaceConfig={workspaceConfig}
       />
       <main className="main-content">
         <div className="scrollable-area">

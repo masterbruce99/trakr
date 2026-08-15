@@ -1,17 +1,76 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, CartesianGrid } from 'recharts';
-import { DollarSign, Clock, Layers, Calendar, Sparkles, Lock } from 'lucide-react';
-import { formatCurrency, formatDurationShort } from '../utils';
+import { DollarSign, Clock, Layers, Calendar, Sparkles, Lock, Download, ArrowRight } from 'lucide-react';
+import { formatDurationShort } from '../utils';
 
-export default function ReportsView({ timeEntries, projects, userPlan }) {
-  
+export default function ReportsView({ timeEntries, projects, userPlan, workspaceConfig }) {
+  // Date Range Filtering States
+  const [dateRangeMode, setDateRangeMode] = useState('week'); // 'today', 'yesterday', 'week', 'month', 'custom'
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+
+  const currencySymbol = workspaceConfig?.currency || '$';
+
+  const formatCustomCurrency = (amount) => {
+    return `${currencySymbol}${parseFloat(amount).toFixed(2)}`;
+  };
+
+  // FILTER ENTRIES DYNAMICALLY BY ACTIVE DATE RANGE
+  const getFilteredEntries = () => {
+    const today = new Date();
+    
+    // Normalize today at midnight for range boundaries
+    const todayMidnight = new Date(today);
+    todayMidnight.setHours(0, 0, 0, 0);
+
+    const yesterdayMidnight = new Date(todayMidnight);
+    yesterdayMidnight.setDate(yesterdayMidnight.getDate() - 1);
+
+    return timeEntries.filter(entry => {
+      const entryDate = new Date(entry.startTime);
+      const entryTimeMs = entryDate.getTime();
+
+      switch (dateRangeMode) {
+        case 'today':
+          return entryDate.toDateString() === today.toDateString();
+          
+        case 'yesterday':
+          return entryDate.toDateString() === yesterdayMidnight.toDateString();
+          
+        case 'week': {
+          const sevenDaysAgo = new Date(todayMidnight);
+          sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+          return entryDate >= sevenDaysAgo;
+        }
+          
+        case 'month': {
+          const thirtyDaysAgo = new Date(todayMidnight);
+          thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+          return entryDate >= thirtyDaysAgo;
+        }
+          
+        case 'custom': {
+          const startMs = customStart ? new Date(customStart).getTime() : 0;
+          // Add 23h 59m to customEnd to include the entire end day
+          const endMs = customEnd ? new Date(customEnd).getTime() + (24 * 3600000 - 1) : Infinity;
+          return entryTimeMs >= startMs && entryTimeMs <= endMs;
+        }
+          
+        default:
+          return true;
+      }
+    });
+  };
+
+  const filteredEntries = getFilteredEntries();
+
   // 1. CALCULATE SUMMARY STATS
-  const totalSeconds = timeEntries.reduce((sum, e) => sum + e.duration, 0);
+  const totalSeconds = filteredEntries.reduce((sum, e) => sum + e.duration, 0);
   
-  const billableEntries = timeEntries.filter(e => e.billable);
+  const billableEntries = filteredEntries.filter(e => e.billable);
   const billableSeconds = billableEntries.reduce((sum, e) => sum + e.duration, 0);
   
-  const totalEarnings = timeEntries.reduce((sum, entry) => {
+  const totalEarnings = filteredEntries.reduce((sum, entry) => {
     if (entry.billable && entry.projectId) {
       const project = projects.find(p => p.id === entry.projectId);
       if (project && project.rate > 0) {
@@ -21,28 +80,54 @@ export default function ReportsView({ timeEntries, projects, userPlan }) {
     return sum;
   }, 0);
 
-  const activeProjectIds = new Set(timeEntries.map(e => e.projectId).filter(Boolean));
+  const activeProjectIds = new Set(filteredEntries.map(e => e.projectId).filter(Boolean));
   const activeProjectsCount = activeProjectIds.size;
 
-  // 2. DATA FOR BAR CHART (Last 7 Days)
-  const getDailyChartData = () => {
+  // 2. DATA FOR BAR CHART (Dynamically handles dates list depending on range)
+  const getBarChartData = () => {
     const data = [];
     const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     
-    for (let i = 6; i >= 0; i--) {
+    // Determine bounds
+    let daysToInclude = 7;
+    if (dateRangeMode === 'today') daysToInclude = 1;
+    else if (dateRangeMode === 'yesterday') daysToInclude = 1;
+    else if (dateRangeMode === 'month') daysToInclude = 30;
+    else if (dateRangeMode === 'custom') {
+      if (customStart && customEnd) {
+        const diffTime = Math.abs(new Date(customEnd) - new Date(customStart));
+        daysToInclude = Math.min(30, Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1);
+      } else {
+        daysToInclude = 7;
+      }
+    }
+
+    for (let i = daysToInclude - 1; i >= 0; i--) {
       const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dayName = weekdays[d.getDay()];
+      // Adjust standard date offset
+      if (dateRangeMode === 'yesterday') {
+        d.setDate(d.getDate() - 1);
+      } else if (dateRangeMode === 'custom' && customEnd) {
+        const endDate = new Date(customEnd);
+        d.setTime(endDate.getTime() - i * 24 * 3600000);
+      } else {
+        d.setDate(d.getDate() - i);
+      }
+
+      const label = daysToInclude > 10 
+        ? `${d.getMonth() + 1}/${d.getDate()}`
+        : weekdays[d.getDay()];
+
       const dateStr = d.toDateString();
       
-      const daySeconds = timeEntries
+      const daySeconds = filteredEntries
         .filter(entry => new Date(entry.startTime).toDateString() === dateStr)
         .reduce((sum, entry) => sum + entry.duration, 0);
       
       const hours = Math.round((daySeconds / 3600) * 10) / 10;
       
       data.push({
-        name: dayName,
+        name: label,
         hours: hours,
         date: d.toLocaleDateString([], { month: 'short', day: 'numeric' })
       });
@@ -50,13 +135,13 @@ export default function ReportsView({ timeEntries, projects, userPlan }) {
     return data;
   };
 
-  const dailyData = getDailyChartData();
+  const dailyData = getBarChartData();
 
   // 3. DATA FOR PIE CHART (Project Breakdown)
   const getProjectBreakdownData = () => {
     const dataMap = {};
     
-    timeEntries.forEach(entry => {
+    filteredEntries.forEach(entry => {
       let projName = 'No Project';
       let color = '#6b778c';
       
@@ -109,17 +194,132 @@ export default function ReportsView({ timeEntries, projects, userPlan }) {
     return null;
   };
 
+  // CSV EXPORTER FUNCTION
+  const exportToCSV = () => {
+    if (filteredEntries.length === 0) {
+      alert("No time entries recorded in the selected period to export.");
+      return;
+    }
+
+    // Define CSV headers
+    const headers = ['Description', 'Project', 'Client', 'Tags', 'Billable', 'Start Time', 'End Time', 'Duration (Seconds)', 'Duration (Formatted)'];
+    const rows = filteredEntries.map(entry => {
+      const project = projects.find(p => p.id === entry.projectId);
+      // Project name fallback
+      const projName = project ? project.name : 'No Project';
+      const clientName = project ? (projects.find(c => c.id === project.clientId)?.name || 'No Client') : 'No Client';
+      const tagsStr = (entry.tags || []).join('; ');
+      
+      const formatTime = (iso) => new Date(iso).toLocaleString();
+
+      return [
+        `"${(entry.description || 'No Description').replace(/"/g, '""')}"`,
+        `"${projName.replace(/"/g, '""')}"`,
+        `"${clientName.replace(/"/g, '""')}"`,
+        `"${tagsStr.replace(/"/g, '""')}"`,
+        entry.billable ? 'Yes' : 'No',
+        `"${formatTime(entry.startTime)}"`,
+        `"${formatTime(entry.endTime)}"`,
+        entry.duration,
+        `"${formatDurationShort(entry.duration)}"`
+      ];
+    });
+
+    const csvContent = [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+    
+    // Trigger download
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `trakr_report_${dateRangeMode}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   const showPaywall = userPlan === 'simulated_free';
 
   return (
     <div className="animate-slide-in flex-col" style={{ gap: '32px', position: 'relative' }}>
-      <h1>Reports & Analytics</h1>
+      
+      {/* HEADER ROW WITH CSV EXPORTER */}
+      <div className="flex justify-between items-center" style={{ flexWrap: 'wrap', gap: '16px' }}>
+        <h1>Reports & Analytics</h1>
+        
+        {/* Only enable Export button if not paywalled */}
+        <button 
+          onClick={exportToCSV}
+          disabled={showPaywall} 
+          className="btn btn-secondary"
+          style={{ height: '40px', opacity: showPaywall ? 0.3 : 1 }}
+        >
+          <Download size={15} />
+          <span>Export CSV</span>
+        </button>
+      </div>
+
+      {/* DATE RANGE FILTER CONTROL BAR */}
+      <div className="glass-card flex items-center justify-between" style={{
+        padding: '12px 20px',
+        background: 'var(--bg-secondary)',
+        borderRadius: 'var(--radius-md)',
+        border: '1px solid var(--border-color)',
+        flexWrap: 'wrap',
+        gap: '16px'
+      }}>
+        {/* Quick select range */}
+        <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
+          {['today', 'yesterday', 'week', 'month', 'custom'].map((mode) => (
+            <button
+              key={mode}
+              className="btn"
+              disabled={showPaywall}
+              style={{
+                padding: '6px 12px',
+                fontSize: '13px',
+                borderRadius: 'var(--radius-sm)',
+                background: dateRangeMode === mode ? 'var(--bg-active)' : 'transparent',
+                color: dateRangeMode === mode ? 'var(--text-primary)' : 'var(--text-secondary)',
+                border: dateRangeMode === mode ? '1px solid var(--border-light)' : '1px solid transparent',
+                cursor: 'pointer',
+                transition: 'var(--transition-premium)',
+                textTransform: 'capitalize'
+              }}
+              onClick={() => setDateRangeMode(mode)}
+            >
+              {mode === 'week' ? 'This Week' : mode === 'month' ? 'Last 30 Days' : mode}
+            </button>
+          ))}
+        </div>
+
+        {/* Custom Range Fields */}
+        {dateRangeMode === 'custom' && !showPaywall && (
+          <div className="flex items-center gap-2 animate-slide-in" style={{ flexWrap: 'wrap' }}>
+            <input
+              type="date"
+              className="form-input"
+              style={{ padding: '6px 10px', fontSize: '13px', width: '140px', background: 'var(--bg-primary)' }}
+              value={customStart}
+              onChange={(e) => setCustomStart(e.target.value)}
+            />
+            <ArrowRight size={14} style={{ color: 'var(--text-muted)' }} />
+            <input
+              type="date"
+              className="form-input"
+              style={{ padding: '6px 10px', fontSize: '13px', width: '140px', background: 'var(--bg-primary)' }}
+              value={customEnd}
+              onChange={(e) => setCustomEnd(e.target.value)}
+            />
+          </div>
+        )}
+      </div>
 
       {/* RENDER PAYWALL OVERLAY IF ON FREE TIER SIMULATION */}
       {showPaywall && (
         <div style={{
           position: 'absolute',
-          top: '70px',
+          top: '150px',
           left: 0,
           right: 0,
           bottom: 0,
@@ -154,7 +354,7 @@ export default function ReportsView({ timeEntries, projects, userPlan }) {
             <h2 style={{ fontSize: '24px', fontWeight: '700', marginBottom: '12px' }}>Unlock Pro Reports & Analytics</h2>
             
             <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: '1.6', marginBottom: '28px' }}>
-              Detailed weekly activity charts, project breakdown visualizers, and billing summaries are Pro features. Upgrade your workspace to get unlimited insights.
+              Detailed date-range tracking filters, project breakdown visualizers, and offline CSV exporting are Pro features. Upgrade your workspace to get unlimited insights.
             </p>
             
             <div className="flex-col gap-3 items-center">
@@ -236,7 +436,7 @@ export default function ReportsView({ timeEntries, projects, userPlan }) {
             <div className="flex-col">
               <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Billable Amount</span>
               <span style={{ fontSize: '22px', fontWeight: '700', color: 'var(--color-success)' }}>
-                {formatCurrency(totalEarnings)}
+                {formatCustomCurrency(totalEarnings)}
               </span>
             </div>
           </div>

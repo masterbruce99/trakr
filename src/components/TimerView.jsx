@@ -1,11 +1,31 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Square, Folder, Tag as TagIcon, DollarSign, Trash2, Calendar, Plus, Clock, ListPlus, Check } from 'lucide-react';
+import { Play, Square, Folder, Tag as TagIcon, DollarSign, Trash2, Calendar, Plus, Clock, ListPlus, Check, Search, Filter } from 'lucide-react';
 import { formatDuration, groupEntriesByDate } from '../utils';
 
 // Helper to convert date to ISO string without seconds/timezone for input datetime-local
 const toLocalDateTimeString = (date) => {
   const tzOffset = date.getTimezoneOffset() * 60000;
   return new Date(date - tzOffset).toISOString().slice(0, 16);
+};
+
+// Date/Time Parsing Helpers for Inputs
+const formatTimeForInput = (isoString) => {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  return [
+    d.getHours().toString().padStart(2, '0'),
+    d.getMinutes().toString().padStart(2, '0')
+  ].join(':');
+};
+
+const formatDateForInput = (isoString) => {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  return [
+    d.getFullYear(),
+    (d.getMonth() + 1).toString().padStart(2, '0'),
+    d.getDate().toString().padStart(2, '0')
+  ].join('-');
 };
 
 export default function TimerView({
@@ -22,7 +42,8 @@ export default function TimerView({
   activeTimer,
   startTimer,
   stopTimer,
-  userPlan
+  userPlan,
+  workspaceConfig
 }) {
   // Timer Bar States
   const [desc, setDesc] = useState('');
@@ -47,9 +68,17 @@ export default function TimerView({
   const [newProjClient, setNewProjClient] = useState('');
   const [newTagName, setNewTagName] = useState('');
 
+  // Filter States
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterProjId, setFilterProjId] = useState('');
+  const [filterTag, setFilterTag] = useState('');
+  const [filterClientId, setFilterClientId] = useState('');
+
   // Refs for closing dropdowns on click outside
   const projDropdownRef = useRef(null);
   const tagDropdownRef = useRef(null);
+
+  const currencySymbol = workspaceConfig?.currency || '$';
 
   // Sync Timer Bar states with activeTimer when it changes
   useEffect(() => {
@@ -58,7 +87,7 @@ export default function TimerView({
       setSelectedProjId(activeTimer.projectId || '');
       setSelectedTags(activeTimer.tags || []);
       setBillable(activeTimer.billable || false);
-      setIsManualMode(false); // Force timer mode if running
+      setIsManualMode(false);
     } else if (!isManualMode) {
       setDesc('');
       setSelectedProjId('');
@@ -148,7 +177,6 @@ export default function TimerView({
 
     addTimeEntry(newEntry);
 
-    // Reset fields
     setDesc('');
     setSelectedProjId('');
     setSelectedTags([]);
@@ -175,7 +203,7 @@ export default function TimerView({
     const newProj = addProject({
       name: newProjName.trim(),
       color: randomColor,
-      rate: 0,
+      rate: workspaceConfig.defaultRate || 0,
       clientId: newProjClient
     });
 
@@ -220,15 +248,71 @@ export default function TimerView({
     });
   };
 
-  // Grouped Entries
-  const groupedEntries = groupEntriesByDate(timeEntries);
+  // IN-PLACE TIME/DATE EDIT HANDLERS
+  const handleEditStartTime = (id, currentStart, newTimeValue) => {
+    const d = new Date(currentStart);
+    const [hrs, mins] = newTimeValue.split(':').map(Number);
+    d.setHours(hrs, mins, 0, 0);
+    updateTimeEntry(id, { startTime: d.toISOString() });
+  };
+
+  const handleEditEndTime = (id, currentEnd, newTimeValue) => {
+    const d = new Date(currentEnd);
+    const [hrs, mins] = newTimeValue.split(':').map(Number);
+    d.setHours(hrs, mins, 0, 0);
+    updateTimeEntry(id, { endTime: d.toISOString() });
+  };
+
+  const handleEditDate = (id, currentStart, newDateValue) => {
+    const [year, month, day] = newDateValue.split('-').map(Number);
+    const start = new Date(currentStart);
+    start.setFullYear(year, month - 1, day);
+    
+    const entry = timeEntries.find(e => e.id === id);
+    if (entry) {
+      const duration = entry.duration;
+      const end = new Date(start.getTime() + duration * 1000);
+      updateTimeEntry(id, { startTime: start.toISOString(), endTime: end.toISOString() });
+    } else {
+      updateTimeEntry(id, { startTime: start.toISOString() });
+    }
+  };
+
+  // APPLY FILTERS TO TIME ENTRIES
+  const filteredEntries = timeEntries.filter(entry => {
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase().trim();
+      const descMatch = (entry.description || '').toLowerCase().includes(query);
+      const project = projects.find(p => p.id === entry.projectId);
+      const projMatch = project ? project.name.toLowerCase().includes(query) : false;
+      const tagsMatch = (entry.tags || []).some(t => t.toLowerCase().includes(query));
+      if (!descMatch && !projMatch && !tagsMatch) return false;
+    }
+    
+    if (filterProjId && entry.projectId !== filterProjId) {
+      return false;
+    }
+    
+    if (filterTag && !(entry.tags || []).includes(filterTag)) {
+      return false;
+    }
+    
+    if (filterClientId) {
+      const project = projects.find(p => p.id === entry.projectId);
+      if (!project || project.clientId !== filterClientId) return false;
+    }
+
+    return true;
+  });
+
+  const groupedEntries = groupEntriesByDate(filteredEntries);
 
   return (
     <div className="flex-col animate-slide-in" style={{ height: '100%' }}>
       {/* 1. TRACKER BAR */}
       <div className="glass-card flex items-center justify-between" style={{
         padding: '12px 24px',
-        marginBottom: '32px',
+        marginBottom: '24px',
         backgroundColor: 'var(--bg-secondary)',
         border: '1px solid var(--border-color)',
         borderRadius: 'var(--radius-md)',
@@ -511,7 +595,7 @@ export default function TimerView({
             <DollarSign size={18} />
           </button>
 
-          {/* Mode Switcher: Timer vs Manual (Locked if active timer running) */}
+          {/* Mode Toggle Button */}
           <button
             type="button"
             className="btn btn-secondary"
@@ -529,9 +613,8 @@ export default function TimerView({
             {isManualMode ? <Clock size={16} /> : <ListPlus size={16} />}
           </button>
 
-          {/* Render Mode inputs */}
+          {/* Datetimes or ticking duration */}
           {isManualMode ? (
-            /* MANUAL MODE INPUTS & ADD BUTTON */
             <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
               <div className="flex items-center gap-1.5" style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
                 <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Start</span>
@@ -580,7 +663,6 @@ export default function TimerView({
               </button>
             </div>
           ) : (
-            /* TIMER MODE INTERFACE */
             <div className="flex items-center gap-3">
               <span style={{
                 fontSize: '22px',
@@ -616,6 +698,85 @@ export default function TimerView({
         </div>
       </div>
 
+      {/* SEARCH AND FILTERS BAR */}
+      <div className="glass-card flex items-center justify-between" style={{
+        padding: '10px 18px',
+        marginBottom: '20px',
+        background: 'var(--bg-primary)',
+        borderColor: 'var(--border-color)',
+        borderRadius: 'var(--radius-sm)',
+        flexWrap: 'wrap',
+        gap: '12px'
+      }}>
+        {/* Keyword Search */}
+        <div style={{ position: 'relative', flex: 1, minWidth: '180px' }}>
+          <Search size={14} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--text-muted)' }} />
+          <input
+            type="text"
+            placeholder="Search descriptions, tags..."
+            className="form-input"
+            style={{
+              padding: '6px 12px 6px 30px',
+              fontSize: '13px',
+              height: '32px'
+            }}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+
+        {/* Dropdown Filters */}
+        <div className="flex items-center gap-3" style={{ flexWrap: 'wrap' }}>
+          {/* Project Filter */}
+          <div className="flex items-center gap-1.5">
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Project:</span>
+            <select
+              className="form-input"
+              style={{ padding: '4px 8px', fontSize: '12px', height: '32px', width: '130px', background: 'var(--bg-secondary)' }}
+              value={filterProjId}
+              onChange={(e) => setFilterProjId(e.target.value)}
+            >
+              <option value="">All Projects</option>
+              {projects.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Client Filter */}
+          <div className="flex items-center gap-1.5">
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Client:</span>
+            <select
+              className="form-input"
+              style={{ padding: '4px 8px', fontSize: '12px', height: '32px', width: '130px', background: 'var(--bg-secondary)' }}
+              value={filterClientId}
+              onChange={(e) => setFilterClientId(e.target.value)}
+            >
+              <option value="">All Clients</option>
+              {clients.map(c => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Tag Filter */}
+          <div className="flex items-center gap-1.5">
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Tag:</span>
+            <select
+              className="form-input"
+              style={{ padding: '4px 8px', fontSize: '12px', height: '32px', width: '110px', background: 'var(--bg-secondary)' }}
+              value={filterTag}
+              onChange={(e) => setFilterTag(e.target.value)}
+            >
+              <option value="">All Tags</option>
+              {tags.map(t => (
+                <option key={t.id} value={t.name}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
       {/* 2. TIME LOG LIST */}
       <div className="flex-col" style={{ gap: '28px', flex: 1, overflowY: 'auto', paddingBottom: '40px' }}>
         {groupedEntries.length === 0 ? (
@@ -627,7 +788,7 @@ export default function TimerView({
             borderRadius: 'var(--radius-md)',
             background: 'rgba(255, 255, 255, 0.01)'
           }}>
-            No tracked entries yet. Log a task above using the Timer or Manual modes to begin!
+            {timeEntries.length > 0 ? "No entries match your search filters." : "No tracked entries yet. Log a task above using the Timer or Manual modes to begin!"}
           </div>
         ) : (
           groupedEntries.map((group) => (
@@ -635,7 +796,7 @@ export default function TimerView({
               {/* Day Header */}
               <div className="flex justify-between items-center" style={{
                 padding: '0 8px',
-                marginBottom: '12px',
+                marginBottom: '10px',
                 fontSize: '14px',
                 color: 'var(--text-secondary)'
               }}>
@@ -646,7 +807,7 @@ export default function TimerView({
               </div>
 
               {/* Entries Container */}
-              <div className="glass-card" style={{ padding: '0', overflow: 'hidden' }}>
+              <div className="glass-card" style={{ padding: '0', overflow: 'visible' }}>
                 {group.entries.map((entry, index) => {
                   const project = projects.find(p => p.id === entry.projectId);
                   const client = project ? clients.find(c => c.id === project.clientId) : null;
@@ -705,7 +866,7 @@ export default function TimerView({
                         )}
                       </div>
 
-                      {/* Right: Tags, Billable, Times, Actions */}
+                      {/* Right: Tags, Billable, Time Editor, Actions */}
                       <div className="flex items-center gap-5" style={{ flexWrap: 'wrap' }}>
                         {entry.tags && entry.tags.length > 0 && (
                           <div className="flex gap-1.5" style={{ flexWrap: 'wrap' }}>
@@ -728,12 +889,61 @@ export default function TimerView({
                           <DollarSign size={15} style={{ color: 'var(--color-accent)' }} />
                         )}
 
-                        <div style={{ fontSize: '12px', color: 'var(--text-secondary)', minWidth: '110px', textAlign: 'right' }}>
-                          {new Date(entry.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          {' - '}
-                          {new Date(entry.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {/* IN-PLACE TIME & DATE EDITOR FIELDS */}
+                        <div className="flex items-center gap-1" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                          <input
+                            type="time"
+                            className="form-input"
+                            style={{
+                              padding: '2px 4px',
+                              fontSize: '11px',
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--text-secondary)',
+                              width: '64px',
+                              cursor: 'pointer',
+                              textAlign: 'center'
+                            }}
+                            value={formatTimeForInput(entry.startTime)}
+                            onChange={(e) => handleEditStartTime(entry.id, entry.startTime, e.target.value)}
+                          />
+                          <span style={{ color: 'var(--text-muted)' }}>-</span>
+                          <input
+                            type="time"
+                            className="form-input"
+                            style={{
+                              padding: '2px 4px',
+                              fontSize: '11px',
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--text-secondary)',
+                              width: '64px',
+                              cursor: 'pointer',
+                              textAlign: 'center'
+                            }}
+                            value={formatTimeForInput(entry.endTime)}
+                            onChange={(e) => handleEditEndTime(entry.id, entry.endTime, e.target.value)}
+                          />
+                          <input
+                            type="date"
+                            className="form-input"
+                            style={{
+                              padding: '2px 4px',
+                              fontSize: '11px',
+                              background: 'none',
+                              border: 'none',
+                              color: 'var(--text-muted)',
+                              width: '92px',
+                              cursor: 'pointer',
+                              textAlign: 'center',
+                              marginLeft: '4px'
+                            }}
+                            value={formatDateForInput(entry.startTime)}
+                            onChange={(e) => handleEditDate(entry.id, entry.startTime, e.target.value)}
+                          />
                         </div>
 
+                        {/* Duration */}
                         <span style={{
                           fontFamily: 'monospace',
                           fontWeight: '600',
