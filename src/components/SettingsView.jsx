@@ -5,13 +5,15 @@ export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, c
   const [name, setName] = useState(workspaceConfig.name || "Wayne's Workspace");
   const [currency, setCurrency] = useState(workspaceConfig.currency || '$');
   const [defaultRate, setDefaultRate] = useState(workspaceConfig.defaultRate || 0);
+  const [weeklyTarget, setWeeklyTarget] = useState(workspaceConfig.weeklyTarget || 40);
 
   const handleSubmit = (e) => {
     e.preventDefault();
     updateWorkspaceConfig({
       name: name.trim(),
       currency,
-      defaultRate: parseFloat(defaultRate) || 0
+      defaultRate: parseFloat(defaultRate) || 0,
+      weeklyTarget: parseInt(weeklyTarget) || 40
     });
     alert('Settings saved successfully!');
   };
@@ -78,6 +80,20 @@ export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, c
               placeholder="0.00"
             />
           </div>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Weekly Hour Tracking Target</label>
+          <input
+            type="number"
+            className="form-input"
+            value={weeklyTarget}
+            onChange={(e) => setWeeklyTarget(e.target.value)}
+            min="1"
+            max="168"
+            required
+            placeholder="e.g. 40"
+          />
         </div>
 
         <button type="submit" className="btn btn-primary" style={{ marginTop: '12px', width: 'fit-content' }}>

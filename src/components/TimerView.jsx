@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Square, Folder, Tag as TagIcon, DollarSign, Trash2, Calendar, Plus, Clock, ListPlus, Check, Search, Filter, Layers, Users, X, FileText, ChevronRight } from 'lucide-react';
-import { formatDuration, groupEntriesByDate } from '../utils';
+import { Play, Square, Folder, Tag as TagIcon, DollarSign, Trash2, Calendar, Plus, Clock, ListPlus, Check, Search, Filter, Layers, Users, X, FileText, ChevronRight, Star, Flame, Trophy, ChevronDown, ChevronUp } from 'lucide-react';
+import { formatDuration, groupEntriesByDate, formatDurationShort } from '../utils';
 
 // Helpers to format date/time values for inputs
 const toLocalDateTimeString = (date) => {
@@ -27,6 +27,31 @@ const formatDateForInput = (isoString) => {
   ].join('-');
 };
 
+// Group same-day duplicate entries
+const groupEntriesByDuplicate = (entries) => {
+  const groups = [];
+  entries.forEach(entry => {
+    const key = `${entry.description || ''}-${entry.projectId || ''}-${entry.taskId || ''}-${entry.billable ? 'B' : 'NB'}`;
+    const existingGroup = groups.find(g => g.key === key);
+    if (existingGroup) {
+      existingGroup.entries.push(entry);
+      existingGroup.totalDuration += entry.duration;
+    } else {
+      groups.push({
+        key,
+        description: entry.description,
+        projectId: entry.projectId,
+        taskId: entry.taskId,
+        billable: entry.billable,
+        tags: entry.tags,
+        totalDuration: entry.duration,
+        entries: [entry]
+      });
+    }
+  });
+  return groups;
+};
+
 export default function TimerView({
   timeEntries,
   projects,
@@ -44,7 +69,9 @@ export default function TimerView({
   startTimer,
   stopTimer,
   userPlan,
-  workspaceConfig
+  workspaceConfig,
+  starredEntries,
+  toggleStarEntry
 }) {
   // View toggle state ('list' vs 'calendar')
   const [viewMode, setViewMode] = useState('list');
@@ -66,6 +93,11 @@ export default function TimerView({
   });
   const [manualEnd, setManualEnd] = useState(() => toLocalDateTimeString(new Date()));
 
+  // Pomodoro Focus States
+  const [isPomodoroActive, setIsPomodoroActive] = useState(false);
+  const [showBreakModal, setShowBreakModal] = useState(false);
+  const [breakTimer, setBreakTimer] = useState(300); // 5 minutes break count down
+
   // Dropdowns States
   const [showProjDropdown, setShowProjDropdown] = useState(false);
   const [showTagDropdown, setShowTagDropdown] = useState(false);
@@ -81,6 +113,9 @@ export default function TimerView({
   const [filterTag, setFilterTag] = useState('');
   const [filterClientId, setFilterClientId] = useState('');
 
+  // Expanded same-day duplicate group keys
+  const [expandedGroups, setExpandedGroups] = useState({});
+
   // Active edit side-pane state
   const [editingEntryId, setEditingEntryId] = useState(null);
 
@@ -89,6 +124,7 @@ export default function TimerView({
   const taskDropdownRef = useRef(null);
 
   const currencySymbol = workspaceConfig?.currency || '$';
+  const weeklyTarget = workspaceConfig?.weeklyTarget || 40;
 
   // Sync Timer Bar states
   useEffect(() => {
@@ -109,14 +145,30 @@ export default function TimerView({
     }
   }, [activeTimer]);
 
-  // Handle active timer ticking
+  // Handle active timer ticking & Pomodoro interval completion
   useEffect(() => {
     let interval = null;
     if (activeTimer) {
       const calculateElapsed = () => {
         const start = new Date(activeTimer.startTime).getTime();
         const now = new Date().getTime();
-        setElapsed(Math.floor((now - start) / 1000));
+        const elapsedSecs = Math.floor((now - start) / 1000);
+        
+        // 25-minute Pomodoro check
+        if (isPomodoroActive && elapsedSecs >= 1500) {
+          stopTimer({
+            description: desc,
+            projectId: selectedProjId,
+            taskId: selectedTaskId,
+            tags: selectedTags,
+            billable: billable
+          });
+          setElapsed(0);
+          setShowBreakModal(true);
+          setBreakTimer(300);
+        } else {
+          setElapsed(elapsedSecs);
+        }
       };
       
       calculateElapsed();
@@ -125,7 +177,26 @@ export default function TimerView({
       setElapsed(0);
     }
     return () => clearInterval(interval);
-  }, [activeTimer]);
+  }, [activeTimer, isPomodoroActive, desc, selectedProjId, selectedTaskId, selectedTags, billable]);
+
+  // Pomodoro Break countdown ticker
+  useEffect(() => {
+    let interval = null;
+    if (showBreakModal && breakTimer > 0) {
+      interval = setInterval(() => {
+        setBreakTimer(prev => {
+          if (prev <= 1) {
+            clearInterval(interval);
+            alert("Break complete! Ready to start focusing again?");
+            setShowBreakModal(false);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [showBreakModal, breakTimer]);
 
   // Click outside listener for dropdowns
   useEffect(() => {
@@ -269,6 +340,16 @@ export default function TimerView({
     });
   };
 
+  const handleStartStarred = (starred) => {
+    startTimer({
+      description: starred.description,
+      projectId: starred.projectId,
+      taskId: starred.taskId,
+      tags: starred.tags,
+      billable: starred.billable
+    });
+  };
+
   // IN-PLACE TIME/DATE EDIT HANDLERS
   const handleEditStartTime = (id, currentStart, newTimeValue) => {
     const d = new Date(currentStart);
@@ -297,6 +378,14 @@ export default function TimerView({
     } else {
       updateTimeEntry(id, { startTime: start.toISOString() });
     }
+  };
+
+  // Group duplicate toggling
+  const toggleGroupExpand = (key) => {
+    setExpandedGroups(prev => ({
+      ...prev,
+      [key]: !prev[key]
+    }));
   };
 
   // APPLY FILTERS TO TIME ENTRIES
@@ -329,11 +418,25 @@ export default function TimerView({
   const groupedEntries = groupEntriesByDate(filteredEntries);
   const activeEditingEntry = timeEntries.find(e => e.id === editingEntryId) || (activeTimer?.id === editingEntryId ? activeTimer : null);
 
-  // WEEKLY CALENDAR SLOTS DATA INGESTION
+  // WEEKLY HOUR TARGET WIDGET Math
+  const getWeeklyTrackedSeconds = () => {
+    const today = new Date();
+    const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const sevenDaysAgo = new Date(todayMidnight.getTime() - 7 * 24 * 3600000);
+    
+    return timeEntries
+      .filter(entry => new Date(entry.startTime) >= sevenDaysAgo)
+      .reduce((sum, entry) => sum + entry.duration, 0);
+  };
+
+  const weeklyTrackedSeconds = getWeeklyTrackedSeconds();
+  const weeklyTrackedHours = weeklyTrackedSeconds / 3600;
+  const weeklyTargetProgress = Math.min(100, Math.round(weeklyTrackedHours / weeklyTarget * 100));
+
+  // WEEKLY CALENDAR SLOTS
   const getCalendarDays = () => {
     const days = [];
     const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    // Last 7 days
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
@@ -347,13 +450,67 @@ export default function TimerView({
   };
 
   const calendarDays = getCalendarDays();
-  const calendarHours = Array.from({ length: 13 }, (_, i) => i + 8); // 8 AM to 8 PM (24h: 8 to 20)
+  const calendarHours = Array.from({ length: 13 }, (_, i) => i + 8); // 8 AM to 8 PM
 
   return (
     <div className="flex animate-slide-in" style={{ height: '100%', gap: '24px', overflow: 'hidden' }}>
       
       <div className="flex-col" style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto' }}>
         
+        {/* WEEKLY TRACKING TARGET INDICATOR HEADER CARD */}
+        <div className="glass-card flex items-center justify-between" style={{
+          padding: '12px 24px',
+          marginBottom: '20px',
+          background: 'linear-gradient(135deg, rgba(20,20,30,0.4) 0%, rgba(35,15,40,0.2) 100%)',
+          borderRadius: 'var(--radius-md)',
+          border: '1px solid var(--border-color)',
+          flexWrap: 'wrap',
+          gap: '16px'
+        }}>
+          <div className="flex items-center gap-3">
+            <div style={{
+              padding: '10px',
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'rgba(229,124,216,0.1)',
+              color: 'var(--color-accent)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              <Trophy size={20} />
+            </div>
+            <div className="flex-col">
+              <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Weekly Target Progress</span>
+              <span style={{ fontSize: '15px', fontWeight: '700', color: 'var(--text-primary)' }}>
+                {weeklyTrackedHours.toFixed(1)} <span style={{ color: 'var(--text-muted)', fontWeight: '500' }}>/ {weeklyTarget} hrs</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Target Progress Bar */}
+          <div className="flex items-center gap-3" style={{ flex: 1, maxWidth: '400px', minWidth: '200px' }}>
+            <div style={{
+              flex: 1,
+              height: '8px',
+              backgroundColor: 'rgba(255,255,255,0.04)',
+              borderRadius: 'var(--radius-full)',
+              overflow: 'hidden',
+              border: '1px solid var(--border-color)'
+            }}>
+              <div style={{
+                height: '100%',
+                width: `${weeklyTargetProgress}%`,
+                background: 'linear-gradient(90deg, var(--color-accent) 0%, #a855f7 100%)',
+                borderRadius: 'var(--radius-full)',
+                transition: 'width 0.8s cubic-bezier(0.4, 0, 0.2, 1)'
+              }} />
+            </div>
+            <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--color-accent)', fontFamily: 'monospace' }}>
+              {weeklyTargetProgress}%
+            </span>
+          </div>
+        </div>
+
         {/* 1. TRACKER BAR */}
         <div className="glass-card flex items-center justify-between" style={{
           padding: '12px 24px',
@@ -518,7 +675,7 @@ export default function TimerView({
               )}
             </div>
 
-            {/* Sub-tasks Selector (Triggered if selectedProjId is set) */}
+            {/* Sub-tasks Selector */}
             {selectedProjId && (
               <div style={{ position: 'relative' }} ref={taskDropdownRef}>
                 <button
@@ -593,11 +750,6 @@ export default function TimerView({
                         <span>{task.name}</span>
                       </button>
                     ))}
-                    {tasks.filter(t => t.projectId === selectedProjId).length === 0 && (
-                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', padding: '8px', display: 'block', fontStyle: 'italic' }}>
-                        No tasks created for this project. Add one in the Projects view!
-                      </span>
-                    )}
                   </div>
                 )}
               </div>
@@ -680,26 +832,6 @@ export default function TimerView({
                       <span>{t.name}</span>
                     </label>
                   ))}
-
-                  <form onSubmit={handleCreateTagInline} style={{
-                    borderTop: '1px solid var(--border-color)',
-                    marginTop: '8px',
-                    paddingTop: '8px',
-                    display: 'flex',
-                    gap: '4px'
-                  }}>
-                    <input
-                      type="text"
-                      placeholder="New tag..."
-                      className="form-input"
-                      style={{ fontSize: '12px', padding: '6px' }}
-                      value={newTagName}
-                      onChange={(e) => setNewTagName(e.target.value)}
-                    />
-                    <button type="submit" className="btn btn-primary" style={{ padding: '6px 8px' }}>
-                      <Plus size={14} />
-                    </button>
-                  </form>
                 </div>
               )}
             </div>
@@ -727,12 +859,31 @@ export default function TimerView({
               <DollarSign size={18} />
             </button>
 
+            {/* Pomodoro Focus Mode Toggler */}
+            <button
+              type="button"
+              className="btn"
+              title={isPomodoroActive ? "Pomodoro Active (25m interval)" : "Enable Pomodoro Focus Timer"}
+              onClick={() => setIsPomodoroActive(!isPomodoroActive)}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: '6px',
+                borderRadius: '50%',
+                color: isPomodoroActive ? 'var(--color-danger)' : 'var(--text-muted)',
+                cursor: 'pointer',
+                transition: 'var(--transition-premium)',
+                animation: isPomodoroActive && activeTimer ? 'pulse 2s infinite' : 'none'
+              }}
+            >
+              <Flame size={18} fill={isPomodoroActive ? 'currentColor' : 'none'} />
+            </button>
+
             {/* Mode Toggle Button */}
             <button
               type="button"
               className="btn btn-secondary"
               disabled={!!activeTimer}
-              title={activeTimer ? 'Stop active tracking to change modes' : 'Toggle Timer / Manual modes'}
               onClick={() => setIsManualMode(!isManualMode)}
               style={{
                 padding: '6px',
@@ -753,12 +904,7 @@ export default function TimerView({
                   <input
                     type="datetime-local"
                     className="form-input"
-                    style={{
-                      padding: '4px 8px',
-                      fontSize: '13px',
-                      width: '180px',
-                      background: 'var(--bg-secondary)'
-                    }}
+                    style={{ padding: '4px 8px', fontSize: '13px', width: '180px', background: 'var(--bg-secondary)' }}
                     value={manualStart}
                     onChange={(e) => setManualStart(e.target.value)}
                   />
@@ -769,12 +915,7 @@ export default function TimerView({
                   <input
                     type="datetime-local"
                     className="form-input"
-                    style={{
-                      padding: '4px 8px',
-                      fontSize: '13px',
-                      width: '180px',
-                      background: 'var(--bg-secondary)'
-                    }}
+                    style={{ padding: '4px 8px', fontSize: '13px', width: '180px', background: 'var(--bg-secondary)' }}
                     value={manualEnd}
                     onChange={(e) => setManualEnd(e.target.value)}
                   />
@@ -783,13 +924,7 @@ export default function TimerView({
                 <button
                   onClick={handleManualAdd}
                   className="btn btn-primary"
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '50%',
-                    padding: 0
-                  }}
-                  title="Log manual time entry"
+                  style={{ width: '36px', height: '36px', borderRadius: '50%', padding: 0 }}
                 >
                   <Check size={16} />
                 </button>
@@ -801,14 +936,15 @@ export default function TimerView({
                   fontFamily: 'monospace',
                   fontWeight: '600',
                   minWidth: '88px',
-                  textAlign: 'right'
+                  textAlign: 'right',
+                  color: isPomodoroActive ? 'var(--color-danger)' : 'var(--text-primary)'
                 }}>
-                  {formatDuration(elapsed)}
+                  {isPomodoroActive ? formatDuration(1500 - elapsed) : formatDuration(elapsed)}
                 </span>
 
                 <button
                   onClick={handleStartStop}
-                  className={`btn ${activeTimer ? 'animate-pulse' : ''}`}
+                  className="btn"
                   style={{
                     width: '44px',
                     height: '44px',
@@ -830,6 +966,51 @@ export default function TimerView({
           </div>
         </div>
 
+        {/* STARRED QUICK-START PINNING SHELF */}
+        {starredEntries && starredEntries.length > 0 && (
+          <div className="glass-card flex-col animate-slide-in" style={{ padding: '12px 18px', marginBottom: '20px', gap: '8px' }}>
+            <div style={{ fontSize: '11px', fontWeight: '600', color: 'var(--text-muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <Star size={12} fill="var(--color-warning)" style={{ color: 'var(--color-warning)' }} />
+              <span>Quick-Start Favorites</span>
+            </div>
+            
+            <div className="flex" style={{ gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+              {starredEntries.map(starred => {
+                const project = projects.find(p => p.id === starred.projectId);
+                return (
+                  <button
+                    key={starred.id}
+                    onClick={() => handleStartStarred(starred)}
+                    className="btn btn-secondary flex items-center gap-2"
+                    style={{
+                      padding: '6px 12px',
+                      fontSize: '12px',
+                      borderRadius: 'var(--radius-full)',
+                      border: '1px solid var(--border-color)',
+                      background: 'var(--bg-primary)',
+                      cursor: 'pointer',
+                      transition: 'var(--transition-premium)'
+                    }}
+                    onMouseEnter={(e) => e.currentTarget.style.borderColor = project ? project.color : 'var(--color-accent)'}
+                    onMouseLeave={(e) => e.currentTarget.style.borderColor = 'var(--border-color)'}
+                  >
+                    {project && <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: project.color }} />}
+                    <span>{starred.description || 'Quick Task'}</span>
+                    <X
+                      size={12}
+                      style={{ color: 'var(--text-muted)', marginLeft: '4px' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleStarEntry(starred);
+                      }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* SEARCH AND FILTERS BAR WITH LIST/CALENDAR TOGGLE */}
         <div className="glass-card flex items-center justify-between" style={{
           padding: '10px 18px',
@@ -847,11 +1028,7 @@ export default function TimerView({
               type="text"
               placeholder="Search descriptions, tags..."
               className="form-input"
-              style={{
-                padding: '6px 12px 6px 30px',
-                fontSize: '13px',
-                height: '32px'
-              }}
+              style={{ padding: '6px 12px 6px 30px', fontSize: '13px', height: '32px' }}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -859,7 +1036,6 @@ export default function TimerView({
 
           {/* Dropdown Filters & Toggle */}
           <div className="flex items-center gap-3" style={{ flexWrap: 'wrap' }}>
-            {/* Project Filter */}
             <div className="flex items-center gap-1.5">
               <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Project:</span>
               <select
@@ -875,7 +1051,6 @@ export default function TimerView({
               </select>
             </div>
 
-            {/* Client Filter */}
             <div className="flex items-center gap-1.5">
               <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Client:</span>
               <select
@@ -891,7 +1066,6 @@ export default function TimerView({
               </select>
             </div>
 
-            {/* Tag Filter */}
             <div className="flex items-center gap-1.5">
               <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Tag:</span>
               <select
@@ -920,7 +1094,6 @@ export default function TimerView({
                   color: viewMode === 'list' ? 'var(--text-primary)' : 'var(--text-secondary)'
                 }}
                 onClick={() => setViewMode('list')}
-                title="List Log View"
               >
                 <ListPlus size={16} />
               </button>
@@ -935,7 +1108,6 @@ export default function TimerView({
                   color: viewMode === 'calendar' ? 'var(--text-primary)' : 'var(--text-secondary)'
                 }}
                 onClick={() => setViewMode('calendar')}
-                title="Weekly Grid View"
               >
                 <Calendar size={16} />
               </button>
@@ -948,7 +1120,7 @@ export default function TimerView({
           
           {viewMode === 'calendar' ? (
             /* CALENDAR VIEW GRID */
-            <div className="glass-card animate-slide-in flex-col" style={{ padding: '20px', height: '700px', overflowY: 'auto' }}>
+            <div className="glass-card flex-col animate-slide-in" style={{ padding: '20px', height: '700px', overflowY: 'auto' }}>
               <div style={{
                 display: 'grid',
                 gridTemplateColumns: '80px repeat(7, 1fr)',
@@ -970,9 +1142,7 @@ export default function TimerView({
                 ))}
               </div>
 
-              {/* Grid content */}
               <div style={{ display: 'grid', gridTemplateColumns: '80px repeat(7, 1fr)', position: 'relative', height: '780px' }}>
-                {/* Hourly grid lines */}
                 {calendarHours.map(hour => (
                   <React.Fragment key={hour}>
                     <div style={{
@@ -988,7 +1158,6 @@ export default function TimerView({
                     }}>
                       {hour > 12 ? `${hour - 12} PM` : hour === 12 ? '12 PM' : `${hour} AM`}
                     </div>
-                    {/* Columns lines */}
                     {calendarDays.map(day => (
                       <div key={`${day.dateStr}-${hour}`} style={{
                         height: '60px',
@@ -1000,25 +1169,18 @@ export default function TimerView({
                   </React.Fragment>
                 ))}
 
-                {/* Render Time Blocks absolutely */}
                 {filteredEntries.map(entry => {
                   const entryDate = new Date(entry.startTime);
                   const entryDateStr = entryDate.toDateString();
                   const dayIndex = calendarDays.findIndex(d => d.dateStr === entryDateStr);
-                  if (dayIndex === -1) return null; // Outside last 7 days
+                  if (dayIndex === -1) return null;
 
                   const startHour = entryDate.getHours() + entryDate.getMinutes() / 60;
-                  // Skip displaying entries before 8 AM or after 8 PM on calendar layout
                   if (startHour < 8 || startHour > 20) return null;
 
                   const durationHours = entry.duration / 3600;
                   const project = projects.find(p => p.id === entry.projectId);
 
-                  // Calculate absolute sizing
-                  // 80px left margin for hours column, 1fr width (divided into 7 columns)
-                  const leftPercent = 80 + dayIndex * (100 - 80) / 7;
-                  const colWidthPercent = (100 - 80) / 7;
-                  
                   const topPx = (startHour - 8) * 60;
                   const heightPx = Math.max(26, durationHours * 60);
 
@@ -1070,7 +1232,7 @@ export default function TimerView({
               </div>
             </div>
           ) : (
-            /* STANDARD LIST LOG VIEW */
+            /* LIST VIEW WITH SAME-DAY DUPLICATE COLLAPSIBLE GROUPING */
             <div className="flex-col" style={{ gap: '28px', flex: 1, paddingBottom: '40px' }}>
               {groupedEntries.length === 0 ? (
                 <div style={{
@@ -1084,219 +1246,320 @@ export default function TimerView({
                   {timeEntries.length > 0 ? "No entries match your search filters." : "No tracked entries yet. Log a task above using the Timer or Manual modes to begin!"}
                 </div>
               ) : (
-                groupedEntries.map((group) => (
-                  <div key={group.label} className="animate-slide-in">
-                    {/* Day Header */}
-                    <div className="flex justify-between items-center" style={{
-                      padding: '0 8px',
-                      marginBottom: '10px',
-                      fontSize: '14px',
-                      color: 'var(--text-secondary)'
-                    }}>
-                      <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{group.label}</span>
-                      <span style={{ fontFamily: 'monospace', fontWeight: '500' }}>
-                        Total: {formatDuration(group.totalDuration)}
-                      </span>
-                    </div>
+                groupedEntries.map((group) => {
+                  // Apply same-day duplicate grouping inside this date group
+                  const duplicateGroups = groupEntriesByDuplicate(group.entries);
+                  
+                  return (
+                    <div key={group.label} className="animate-slide-in">
+                      {/* Day Header */}
+                      <div className="flex justify-between items-center" style={{
+                        padding: '0 8px',
+                        marginBottom: '10px',
+                        fontSize: '14px',
+                        color: 'var(--text-secondary)'
+                      }}>
+                        <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{group.label}</span>
+                        <span style={{ fontFamily: 'monospace', fontWeight: '500' }}>
+                          Total: {formatDuration(group.totalDuration)}
+                        </span>
+                      </div>
 
-                    {/* Entries Container */}
-                    <div className="glass-card" style={{ padding: '0', overflow: 'visible' }}>
-                      {group.entries.map((entry, index) => {
-                        const project = projects.find(p => p.id === entry.projectId);
-                        const client = project ? clients.find(c => c.id === project.clientId) : null;
-                        const task = project ? tasks.find(t => t.id === entry.taskId) : null;
-                        return (
-                          <div
-                            key={entry.id}
-                            className="flex items-center justify-between"
-                            style={{
-                              padding: '14px 24px',
-                              borderBottom: index === group.entries.length - 1 ? 'none' : '1px solid var(--border-color)',
-                              transition: 'var(--transition-premium)',
-                              flexWrap: 'wrap',
-                              gap: '12px',
-                              cursor: 'pointer'
-                            }}
-                            onClick={() => setEditingEntryId(entry.id)}
-                            onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-hover)'}
-                            onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                          >
-                            {/* Left: Description & Project + Client badge */}
-                            <div className="flex items-center gap-4" style={{ flex: 1, minWidth: '260px' }} onClick={(e) => e.stopPropagation()}>
-                              <input
-                                type="text"
-                                className="form-input"
-                                style={{
-                                  background: 'none',
-                                  border: 'none',
-                                  padding: '4px 0',
-                                  fontSize: '14px',
-                                  fontWeight: '500',
-                                  color: entry.description ? 'var(--text-primary)' : 'var(--text-muted)',
-                                  flex: 1,
-                                  minWidth: '150px'
-                                }}
-                                value={entry.description || ''}
-                                placeholder="No description"
-                                onChange={(e) => updateTimeEntry(entry.id, { description: e.target.value })}
-                              />
+                      {/* Entries Container */}
+                      <div className="glass-card flex flex-col" style={{ padding: '0', overflow: 'visible', gap: '0' }}>
+                        {duplicateGroups.map((dupGroup, groupIndex) => {
+                          const isGrouped = dupGroup.entries.length > 1;
+                          const project = projects.find(p => p.id === dupGroup.projectId);
+                          const client = project ? clients.find(c => c.id === project.clientId) : null;
+                          const task = project ? tasks.find(t => t.id === dupGroup.taskId) : null;
+                          const isExpanded = !!expandedGroups[dupGroup.key];
+                          const isStarred = starredEntries.some(s => s.description === dupGroup.description && s.projectId === dupGroup.projectId && s.taskId === dupGroup.taskId);
 
-                              {project ? (
-                                <div className="flex items-center gap-1.5" style={{
-                                  fontSize: '12px',
-                                  fontWeight: '500',
-                                  color: project.color,
-                                  border: `1px solid ${project.color}25`,
-                                  padding: '3px 10px',
-                                  borderRadius: 'var(--radius-full)',
-                                  backgroundColor: `${project.color}08`
-                                }}>
-                                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: project.color }} />
-                                  <span>{project.name}</span>
-                                  {task && <span style={{ color: 'var(--text-secondary)', fontSize: '11px' }}> : {task.name}</span>}
-                                  {client && <span style={{ color: 'var(--text-muted)', fontSize: '10px', marginLeft: '2px' }}>• {client.name}</span>}
-                                </div>
-                              ) : (
-                                <span style={{ fontSize: '11px', color: 'var(--text-muted)', border: '1px dashed var(--border-color)', padding: '2px 8px', borderRadius: 'var(--radius-full)' }}>
-                                  No Project
-                                </span>
-                              )}
-                            </div>
+                          // Card styling
+                          const itemStyle = {
+                            padding: '14px 24px',
+                            borderBottom: groupIndex === duplicateGroups.length - 1 && !isExpanded ? 'none' : '1px solid var(--border-color)',
+                            transition: 'var(--transition-premium)',
+                            flexWrap: 'wrap',
+                            gap: '12px',
+                            cursor: 'pointer'
+                          };
 
-                            {/* Right: Tags, Billable, Time Editor, Actions */}
-                            <div className="flex items-center gap-5" style={{ flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
-                              {entry.tags && entry.tags.length > 0 && (
-                                <div className="flex gap-1.5" style={{ flexWrap: 'wrap' }}>
-                                  {entry.tags.map(t => (
-                                    <span key={t} style={{
-                                      fontSize: '11px',
-                                      background: 'var(--bg-active)',
-                                      border: '1px solid var(--border-color)',
-                                      color: 'var(--text-secondary)',
-                                      padding: '2px 8px',
-                                      borderRadius: 'var(--radius-sm)'
+                          if (!isGrouped) {
+                            // Render standard single card
+                            const entry = dupGroup.entries[0];
+                            return (
+                              <div
+                                key={entry.id}
+                                className="flex items-center justify-between"
+                                style={itemStyle}
+                                onClick={() => setEditingEntryId(entry.id)}
+                                onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-hover)'}
+                                onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                              >
+                                <div className="flex items-center gap-4" style={{ flex: 1, minWidth: '260px' }} onClick={(e) => e.stopPropagation()}>
+                                  {/* Star toggle */}
+                                  <button
+                                    onClick={() => toggleStarEntry(entry)}
+                                    style={{ border: 'none', background: 'none', cursor: 'pointer', padding: '4px', color: isStarred ? 'var(--color-warning)' : 'var(--text-muted)' }}
+                                  >
+                                    <Star size={14} fill={isStarred ? 'var(--color-warning)' : 'none'} />
+                                  </button>
+
+                                  <input
+                                    type="text"
+                                    className="form-input"
+                                    style={{
+                                      background: 'none',
+                                      border: 'none',
+                                      padding: '4px 0',
+                                      fontSize: '14px',
+                                      fontWeight: '500',
+                                      color: entry.description ? 'var(--text-primary)' : 'var(--text-muted)',
+                                      flex: 1,
+                                      minWidth: '150px'
+                                    }}
+                                    value={entry.description || ''}
+                                    placeholder="No description"
+                                    onChange={(e) => updateTimeEntry(entry.id, { description: e.target.value })}
+                                  />
+
+                                  {project ? (
+                                    <div className="flex items-center gap-1.5" style={{
+                                      fontSize: '12px',
+                                      fontWeight: '500',
+                                      color: project.color,
+                                      border: `1px solid ${project.color}25`,
+                                      padding: '3px 10px',
+                                      borderRadius: 'var(--radius-full)',
+                                      backgroundColor: `${project.color}08`
                                     }}>
-                                      {t}
+                                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: project.color }} />
+                                      <span>{project.name}</span>
+                                      {task && <span style={{ color: 'var(--text-secondary)', fontSize: '11px' }}> : {task.name}</span>}
+                                      {client && <span style={{ color: 'var(--text-muted)', fontSize: '10px', marginLeft: '2px' }}>• {client.name}</span>}
+                                    </div>
+                                  ) : (
+                                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', border: '1px dashed var(--border-color)', padding: '2px 8px', borderRadius: 'var(--radius-full)' }}>
+                                      No Project
                                     </span>
-                                  ))}
+                                  )}
                                 </div>
-                              )}
 
-                              {entry.billable && (
-                                <DollarSign size={15} style={{ color: 'var(--color-accent)' }} />
-                              )}
+                                <div className="flex items-center gap-5" style={{ flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
+                                  {entry.tags && entry.tags.length > 0 && (
+                                    <div className="flex gap-1.5" style={{ flexWrap: 'wrap' }}>
+                                      {entry.tags.map(t => (
+                                        <span key={t} style={{
+                                          fontSize: '11px',
+                                          background: 'var(--bg-active)',
+                                          border: '1px solid var(--border-color)',
+                                          color: 'var(--text-secondary)',
+                                          padding: '2px 8px',
+                                          borderRadius: 'var(--radius-sm)'
+                                        }}>
+                                          {t}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
 
-                              {/* IN-PLACE TIME & DATE EDITOR FIELDS */}
-                              <div className="flex items-center gap-1" style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                                <input
-                                  type="time"
-                                  className="form-input"
-                                  style={{
-                                    padding: '2px 4px',
-                                    fontSize: '11px',
-                                    background: 'none',
-                                    border: 'none',
-                                    color: 'var(--text-secondary)',
-                                    width: '64px',
-                                    cursor: 'pointer',
-                                    textAlign: 'center'
-                                  }}
-                                  value={formatTimeForInput(entry.startTime)}
-                                  onChange={(e) => handleEditStartTime(entry.id, entry.startTime, e.target.value)}
-                                />
-                                <span style={{ color: 'var(--text-muted)' }}>-</span>
-                                <input
-                                  type="time"
-                                  className="form-input"
-                                  style={{
-                                    padding: '2px 4px',
-                                    fontSize: '11px',
-                                    background: 'none',
-                                    border: 'none',
-                                    color: 'var(--text-secondary)',
-                                    width: '64px',
-                                    cursor: 'pointer',
-                                    textAlign: 'center'
-                                  }}
-                                  value={formatTimeForInput(entry.endTime)}
-                                  onChange={(e) => handleEditEndTime(entry.id, entry.endTime, e.target.value)}
-                                />
-                                <input
-                                  type="date"
-                                  className="form-input"
-                                  style={{
-                                    padding: '2px 4px',
-                                    fontSize: '11px',
-                                    background: 'none',
-                                    border: 'none',
-                                    color: 'var(--text-muted)',
-                                    width: '92px',
-                                    cursor: 'pointer',
-                                    textAlign: 'center',
-                                    marginLeft: '4px'
-                                  }}
-                                  value={formatDateForInput(entry.startTime)}
-                                  onChange={(e) => handleEditDate(entry.id, entry.startTime, e.target.value)}
-                                />
+                                  {entry.billable && <DollarSign size={15} style={{ color: 'var(--color-accent)' }} />}
+
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="time"
+                                      className="form-input"
+                                      style={{ padding: '2px 4px', fontSize: '11px', background: 'none', border: 'none', color: 'var(--text-secondary)', width: '64px', cursor: 'pointer', textAlign: 'center' }}
+                                      value={formatTimeForInput(entry.startTime)}
+                                      onChange={(e) => handleEditStartTime(entry.id, entry.startTime, e.target.value)}
+                                    />
+                                    <span style={{ color: 'var(--text-muted)' }}>-</span>
+                                    <input
+                                      type="time"
+                                      className="form-input"
+                                      style={{ padding: '2px 4px', fontSize: '11px', background: 'none', border: 'none', color: 'var(--text-secondary)', width: '64px', cursor: 'pointer', textAlign: 'center' }}
+                                      value={formatTimeForInput(entry.endTime)}
+                                      onChange={(e) => handleEditEndTime(entry.id, entry.endTime, e.target.value)}
+                                    />
+                                  </div>
+
+                                  <span style={{ fontFamily: 'monospace', fontWeight: '600', fontSize: '14px', minWidth: '68px', textAlign: 'right' }}>
+                                    {formatDuration(entry.duration)}
+                                  </span>
+
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      onClick={() => handleRestartEntry(entry)}
+                                      style={{ border: 'none', background: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '6px' }}
+                                    >
+                                      <Play size={15} fill="currentColor" />
+                                    </button>
+                                    <button
+                                      onClick={() => deleteTimeEntry(entry.id)}
+                                      style={{ border: 'none', background: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '6px' }}
+                                    >
+                                      <Trash2 size={15} />
+                                    </button>
+                                  </div>
+                                </div>
                               </div>
-
-                              {/* Duration */}
-                              <span style={{
-                                fontFamily: 'monospace',
-                                fontWeight: '600',
-                                fontSize: '14px',
-                                minWidth: '68px',
-                                textAlign: 'right'
-                              }}>
-                                {formatDuration(entry.duration)}
-                              </span>
-
-                              <div className="flex items-center gap-1">
-                                <button
-                                  onClick={() => handleRestartEntry(entry)}
+                            );
+                          } else {
+                            // Render COLLAPSED SAME-DAY DUPLICATE GROUP row
+                            return (
+                              <React.Fragment key={dupGroup.key}>
+                                <div
+                                  className="flex items-center justify-between"
                                   style={{
-                                    border: 'none',
-                                    background: 'none',
-                                    color: 'var(--text-muted)',
-                                    cursor: 'pointer',
-                                    padding: '6px',
-                                    borderRadius: 'var(--radius-sm)',
-                                    transition: 'var(--transition-premium)'
+                                    ...itemStyle,
+                                    backgroundColor: 'rgba(255, 255, 255, 0.01)',
+                                    borderLeft: `4px solid ${project ? project.color : 'rgba(255,255,255,0.1)'}`
                                   }}
-                                  title="Start tracking again"
-                                  onMouseEnter={(e) => e.currentTarget.style.color = 'var(--color-success)'}
-                                  onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
+                                  onClick={() => toggleGroupExpand(dupGroup.key)}
+                                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-hover)'}
+                                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255,255,255,0.01)'}
                                 >
-                                  <Play size={15} fill="currentColor" />
-                                </button>
+                                  {/* Title details & Count Indicator */}
+                                  <div className="flex items-center gap-4" style={{ flex: 1, minWidth: '260px' }} onClick={(e) => e.stopPropagation()}>
+                                    {/* Star toggle */}
+                                    <button
+                                      onClick={() => toggleStarEntry(dupGroup)}
+                                      style={{ border: 'none', background: 'none', cursor: 'pointer', padding: '4px', color: isStarred ? 'var(--color-warning)' : 'var(--text-muted)' }}
+                                    >
+                                      <Star size={14} fill={isStarred ? 'var(--color-warning)' : 'none'} />
+                                    </button>
 
-                                <button
-                                  onClick={() => deleteTimeEntry(entry.id)}
-                                  style={{
-                                    border: 'none',
-                                    background: 'none',
-                                    color: 'var(--text-muted)',
-                                    cursor: 'pointer',
-                                    padding: '6px',
-                                    borderRadius: 'var(--radius-sm)',
-                                    transition: 'var(--transition-premium)'
-                                  }}
-                                  title="Delete entry"
-                                  onMouseEnter={(e) => e.currentTarget.style.color = 'var(--color-danger)'}
-                                  onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
-                                >
-                                  <Trash2 size={15} />
-                                </button>
+                                    <div className="flex items-center gap-2">
+                                      <span style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-primary)' }}>
+                                        {dupGroup.description || 'No Description'}
+                                      </span>
+                                      <span style={{
+                                        fontSize: '11px',
+                                        background: 'var(--border-color)',
+                                        color: 'var(--text-secondary)',
+                                        padding: '1px 6px',
+                                        borderRadius: 'var(--radius-sm)',
+                                        fontWeight: '700'
+                                      }}>
+                                        {dupGroup.entries.length}
+                                      </span>
+                                    </div>
 
-                                <ChevronRight size={16} style={{ color: 'var(--text-muted)', marginLeft: '2px' }} />
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                                    {project ? (
+                                      <div className="flex items-center gap-1.5" style={{
+                                        fontSize: '12px',
+                                        fontWeight: '500',
+                                        color: project.color,
+                                        border: `1px solid ${project.color}25`,
+                                        padding: '3px 10px',
+                                        borderRadius: 'var(--radius-full)',
+                                        backgroundColor: `${project.color}08`
+                                      }}>
+                                        <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: project.color }} />
+                                        <span>{project.name}</span>
+                                        {task && <span style={{ color: 'var(--text-secondary)', fontSize: '11px' }}> : {task.name}</span>}
+                                      </div>
+                                    ) : (
+                                      <span style={{ fontSize: '11px', color: 'var(--text-muted)', border: '1px dashed var(--border-color)', padding: '2px 8px', borderRadius: 'var(--radius-full)' }}>
+                                        No Project
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {/* Right side combined totals */}
+                                  <div className="flex items-center gap-5" onClick={(e) => e.stopPropagation()}>
+                                    {dupGroup.billable && <DollarSign size={15} style={{ color: 'var(--color-accent)' }} />}
+
+                                    <span style={{ fontFamily: 'monospace', fontWeight: '700', fontSize: '14px', minWidth: '68px', textAlign: 'right', color: 'var(--color-accent)' }}>
+                                      {formatDuration(dupGroup.totalDuration)}
+                                    </span>
+
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        onClick={() => handleRestartEntry(dupGroup.entries[0])}
+                                        style={{ border: 'none', background: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '6px' }}
+                                        title="Restart timer with these details"
+                                      >
+                                        <Play size={15} fill="currentColor" />
+                                      </button>
+                                      
+                                      {isExpanded ? <ChevronUp size={16} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={16} style={{ color: 'var(--text-muted)' }} />}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Expanded Group sublogs list */}
+                                {isExpanded && (
+                                  <div className="animate-slide-in flex-col" style={{
+                                    background: 'rgba(5, 5, 5, 0.2)',
+                                    borderBottom: groupIndex === duplicateGroups.length - 1 ? 'none' : '1px solid var(--border-color)'
+                                  }}>
+                                    {dupGroup.entries.map((subEntry, subIndex) => (
+                                      <div
+                                        key={subEntry.id}
+                                        onClick={() => setEditingEntryId(subEntry.id)}
+                                        className="flex items-center justify-between"
+                                        style={{
+                                          padding: '10px 24px 10px 48px',
+                                          borderBottom: subIndex === dupGroup.entries.length - 1 ? 'none' : '1px solid rgba(255,255,255,0.02)',
+                                          fontSize: '13px'
+                                        }}
+                                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-hover)'}
+                                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+                                      >
+                                        {/* Sub log details */}
+                                        <div className="flex items-center gap-4" style={{ flex: 1 }} onClick={(e) => e.stopPropagation()}>
+                                          <span style={{ color: 'var(--text-secondary)' }}>
+                                            {new Date(subEntry.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                          </span>
+                                        </div>
+
+                                        {/* Time fields and editor */}
+                                        <div className="flex items-center gap-5" onClick={(e) => e.stopPropagation()}>
+                                          <div className="flex items-center gap-1">
+                                            <input
+                                              type="time"
+                                              className="form-input"
+                                              style={{ padding: '2px 4px', fontSize: '11px', background: 'none', border: 'none', color: 'var(--text-secondary)', width: '64px', cursor: 'pointer', textAlign: 'center' }}
+                                              value={formatTimeForInput(subEntry.startTime)}
+                                              onChange={(e) => handleEditStartTime(subEntry.id, subEntry.startTime, e.target.value)}
+                                            />
+                                            <span style={{ color: 'var(--text-muted)' }}>-</span>
+                                            <input
+                                              type="time"
+                                              className="form-input"
+                                              style={{ padding: '2px 4px', fontSize: '11px', background: 'none', border: 'none', color: 'var(--text-secondary)', width: '64px', cursor: 'pointer', textAlign: 'center' }}
+                                              value={formatTimeForInput(subEntry.endTime)}
+                                              onChange={(e) => handleEditEndTime(subEntry.id, subEntry.endTime, e.target.value)}
+                                            />
+                                          </div>
+
+                                          <span style={{ fontFamily: 'monospace', fontWeight: '500', minWidth: '68px', textAlign: 'right' }}>
+                                            {formatDuration(subEntry.duration)}
+                                          </span>
+
+                                          <div className="flex items-center gap-1">
+                                            <button
+                                              onClick={() => deleteTimeEntry(subEntry.id)}
+                                              style={{ border: 'none', background: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '6px' }}
+                                            >
+                                              <Trash2 size={13} />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </React.Fragment>
+                            );
+                          }
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -1315,7 +1578,6 @@ export default function TimerView({
           overflowY: 'auto',
           position: 'relative'
         }}>
-          {/* Close button */}
           <button
             onClick={() => setEditingEntryId(null)}
             style={{
@@ -1338,7 +1600,6 @@ export default function TimerView({
           </h2>
 
           <div className="flex-col" style={{ gap: '16px' }}>
-            {/* Description */}
             <div className="form-group">
               <label className="form-label">Description</label>
               <input
@@ -1350,7 +1611,6 @@ export default function TimerView({
               />
             </div>
 
-            {/* Project selection */}
             <div className="form-group">
               <label className="form-label">Project</label>
               <select
@@ -1368,7 +1628,6 @@ export default function TimerView({
               </select>
             </div>
 
-            {/* Task selection */}
             {activeEditingEntry.projectId && (
               <div className="form-group animate-slide-in">
                 <label className="form-label">Sub-task</label>
@@ -1388,7 +1647,6 @@ export default function TimerView({
               </div>
             )}
 
-            {/* Assignee / Team member */}
             <div className="form-group">
               <label className="form-label">Assignee</label>
               <select
@@ -1405,7 +1663,6 @@ export default function TimerView({
               </select>
             </div>
 
-            {/* Tags checkboxes */}
             <div className="form-group">
               <label className="form-label" style={{ marginBottom: '8px' }}>Tags</label>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '120px', overflowY: 'auto', border: '1px solid var(--border-color)', padding: '8px', borderRadius: 'var(--radius-sm)' }}>
@@ -1431,7 +1688,6 @@ export default function TimerView({
               </div>
             </div>
 
-            {/* Billable toggle */}
             <div className="flex items-center justify-between" style={{ padding: '8px 0' }}>
               <span className="form-label" style={{ marginBottom: 0 }}>Billable</span>
               <button
@@ -1452,7 +1708,6 @@ export default function TimerView({
               </button>
             </div>
 
-            {/* Notes custom textarea */}
             <div className="form-group">
               <label className="form-label">Notes & Comments</label>
               <textarea
@@ -1464,7 +1719,6 @@ export default function TimerView({
               />
             </div>
 
-            {/* Danger delete card */}
             <button
               onClick={() => {
                 if (window.confirm('Delete this time entry?')) {
@@ -1478,6 +1732,80 @@ export default function TimerView({
               <Trash2 size={14} />
               <span>Delete Time Log</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* POMODORO BREAK OVERLAY MODAL */}
+      {showBreakModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(5, 5, 5, 0.85)',
+          backdropFilter: 'blur(16px)',
+          display: 'flex',
+          justifyContent: 'center',
+          alignItems: 'center',
+          zIndex: 2000,
+          padding: '24px'
+        }}>
+          <div className="glass-card flex-col items-center text-center animate-slide-in" style={{
+            maxWidth: '440px',
+            width: '100%',
+            padding: '40px',
+            border: '1px solid rgba(229,124,216,0.3)',
+            background: 'linear-gradient(135deg, rgba(15,15,20,0.95) 0%, rgba(20,10,25,0.98) 100%)',
+            boxShadow: '0 12px 40px rgba(229, 124, 216, 0.2)'
+          }}>
+            <div style={{
+              width: '60px',
+              height: '60px',
+              borderRadius: '50%',
+              backgroundColor: 'rgba(229, 124, 216, 0.1)',
+              color: 'var(--color-accent)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              margin: '0 auto 20px',
+              animation: 'pulse 2s infinite'
+            }}>
+              <Flame size={28} fill="currentColor" />
+            </div>
+
+            <h2 style={{ fontSize: '24px', fontWeight: '700', marginBottom: '8px' }}>Pomodoro Break</h2>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px' }}>
+              Awesome job! Your 25-minute focus session is complete. Rest up before your next cycle.
+            </p>
+
+            <div style={{
+              fontSize: '48px',
+              fontWeight: '800',
+              fontFamily: 'monospace',
+              color: 'var(--color-accent)',
+              marginBottom: '32px'
+            }}>
+              {formatDuration(breakTimer)}
+            </div>
+
+            <div className="flex justify-center gap-3">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setShowBreakModal(false)}
+              >
+                Skip Break
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setBreakTimer(breakTimer + 60)}
+              >
+                +1 Minute
+              </button>
+            </div>
           </div>
         </div>
       )}

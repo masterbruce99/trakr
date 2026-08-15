@@ -19,6 +19,7 @@ const STORAGE_USER_PLAN = 'trakr_user_plan';
 const STORAGE_WORKSPACE_CONFIG = 'trakr_workspace_config';
 const STORAGE_TASKS = 'trakr_tasks';
 const STORAGE_TEAM = 'trakr_team_members';
+const STORAGE_STARRED = 'trakr_starred_entries';
 
 // Default owner profile seed
 const defaultOwner = { id: 'master_wayne_owner', name: 'Master Wayne', email: 'wayne@trakr.app', role: 'Owner' };
@@ -69,10 +70,16 @@ export default function App() {
     return saved ? JSON.parse(saved) : [defaultOwner, defaultMember];
   });
 
+  // Starred Entries (Pre-filled templates)
+  const [starredEntries, setStarredEntries] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_STARRED);
+    return saved ? JSON.parse(saved) : [];
+  });
+
   // Workspace Configurations (Name, Currency, Default Rate)
   const [workspaceConfig, setWorkspaceConfig] = useState(() => {
     const saved = localStorage.getItem(STORAGE_WORKSPACE_CONFIG);
-    return saved ? JSON.parse(saved) : { name: "Wayne's Workspace", currency: '$', defaultRate: 0 };
+    return saved ? JSON.parse(saved) : { name: "Wayne's Workspace", currency: '$', defaultRate: 0, weeklyTarget: 40 };
   });
 
   // Plan Mode ('owner' = full free override, 'simulated_free' = paywalled standard plan)
@@ -104,6 +111,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_TEAM, JSON.stringify(teamMembers));
   }, [teamMembers]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_STARRED, JSON.stringify(starredEntries));
+  }, [starredEntries]);
 
   useEffect(() => {
     if (activeTimer) {
@@ -279,6 +290,7 @@ export default function App() {
     localStorage.removeItem(STORAGE_USER_PLAN);
     localStorage.removeItem(STORAGE_TASKS);
     localStorage.removeItem(STORAGE_TEAM);
+    localStorage.removeItem(STORAGE_STARRED);
     window.location.reload();
   };
 
@@ -420,6 +432,25 @@ export default function App() {
     }));
   };
 
+  const toggleStarEntry = (entry) => {
+    setStarredEntries(prev => {
+      const exists = prev.some(s => s.description === entry.description && s.projectId === entry.projectId && s.taskId === entry.taskId);
+      if (exists) {
+        return prev.filter(s => !(s.description === entry.description && s.projectId === entry.projectId && s.taskId === entry.taskId));
+      } else {
+        const newStar = {
+          id: 'star_' + Math.random().toString(36).substr(2, 9),
+          description: entry.description || '',
+          projectId: entry.projectId || '',
+          taskId: entry.taskId || '',
+          tags: entry.tags || [],
+          billable: entry.billable || false
+        };
+        return [...prev, newStar];
+      }
+    });
+  };
+
   // Timer actions
   const startTimer = (details) => {
     if (activeTimer) {
@@ -512,6 +543,8 @@ export default function App() {
             stopTimer={stopTimer}
             userPlan={userPlan}
             workspaceConfig={workspaceConfig}
+            starredEntries={starredEntries}
+            toggleStarEntry={toggleStarEntry}
           />
         );
       case 'projects':
