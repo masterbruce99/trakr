@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Settings, Save, AlertTriangle, RefreshCw } from 'lucide-react';
 
 export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, clearAllData }) {
-  const [name, setName] = useState(workspaceConfig.name || "Jane's Workspace");
+  const [name, setName] = useState(workspaceConfig.name || "Wayne's Workspace");
   const [currency, setCurrency] = useState(workspaceConfig.currency || '$');
   const [defaultRate, setDefaultRate] = useState(workspaceConfig.defaultRate || 0);
 

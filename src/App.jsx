@@ -21,7 +21,7 @@ const STORAGE_TASKS = 'trakr_tasks';
 const STORAGE_TEAM = 'trakr_team_members';
 
 // Default owner profile seed
-const defaultOwner = { id: 'jane_doe_owner', name: 'Jane Doe', email: 'jane.doe@trakr.app', role: 'Owner' };
+const defaultOwner = { id: 'master_wayne_owner', name: 'Master Wayne', email: 'wayne@trakr.app', role: 'Owner' };
 const defaultMember = { id: 'm1_alex', name: 'Alex Smith', email: 'alex@trakr.app', role: 'Member' };
 
 export default function App() {
@@ -72,7 +72,7 @@ export default function App() {
   // Workspace Configurations (Name, Currency, Default Rate)
   const [workspaceConfig, setWorkspaceConfig] = useState(() => {
     const saved = localStorage.getItem(STORAGE_WORKSPACE_CONFIG);
-    return saved ? JSON.parse(saved) : { name: "Jane's Workspace", currency: '$', defaultRate: 0 };
+    return saved ? JSON.parse(saved) : { name: "Wayne's Workspace", currency: '$', defaultRate: 0 };
   });
 
   // Plan Mode ('owner' = full free override, 'simulated_free' = paywalled standard plan)
@@ -411,10 +411,10 @@ export default function App() {
 
   const deleteTeamMember = (memberId) => {
     setTeamMembers(prev => prev.filter(m => m.id !== memberId));
-    // Re-assign deleted member entries to Owner Jane Doe
+    // Re-assign deleted member entries to Owner Master Wayne
     setTimeEntries(prev => prev.map(entry => {
       if (entry.userId === memberId) {
-        return { ...entry, userId: 'jane_doe_owner' };
+        return { ...entry, userId: 'master_wayne_owner' };
       }
       return entry;
     }));
@@ -436,7 +436,7 @@ export default function App() {
       tags: details.tags || [],
       billable: details.billable || false,
       startTime: details.startTime || new Date().toISOString(),
-      userId: 'jane_doe_owner' // Default active user (owner Jane)
+      userId: 'master_wayne_owner' // Default active user (owner Master Wayne)
     };
     setActiveTimer(newActive);
   };
@@ -459,7 +459,7 @@ export default function App() {
       startTime: activeTimer.startTime,
       endTime: endTime,
       duration: duration > 0 ? duration : 1,
-      userId: activeTimer.userId || 'jane_doe_owner'
+      userId: activeTimer.userId || 'master_wayne_owner'
     };
     
     setTimeEntries(prev => [finalEntry, ...prev]);
@@ -591,6 +591,7 @@ export default function App() {
         userPlan={userPlan}
         togglePlanMode={togglePlanMode}
         workspaceConfig={workspaceConfig}
+        teamMembers={teamMembers}
       />
       <main className="main-content">
         <div className="scrollable-area">

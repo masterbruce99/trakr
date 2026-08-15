@@ -191,7 +191,7 @@ export default function TimerView({
       startTime: new Date(manualStart).toISOString(),
       endTime: new Date(manualEnd).toISOString(),
       duration: duration,
-      userId: 'jane_doe_owner'
+      userId: 'master_wayne_owner'
     };
 
     addTimeEntry(newEntry);
@@ -1394,7 +1394,7 @@ export default function TimerView({
               <select
                 className="form-input"
                 style={{ background: 'var(--bg-primary)', color: 'var(--text-primary)' }}
-                value={activeEditingEntry.userId || 'jane_doe_owner'}
+                value={activeEditingEntry.userId || 'master_wayne_owner'}
                 onChange={(e) => {
                   updateTimeEntry(activeEditingEntry.id, { userId: e.target.value });
                 }}

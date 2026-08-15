@@ -1,7 +1,7 @@
 import React from 'react';
 import { Clock, Layers, Tag, BarChart2, Sun, Moon, Sparkles, Briefcase, ShieldCheck, Settings, Users } from 'lucide-react';
 
-export default function Sidebar({ currentView, setCurrentView, theme, toggleTheme, userPlan, togglePlanMode, workspaceConfig }) {
+export default function Sidebar({ currentView, setCurrentView, theme, toggleTheme, userPlan, togglePlanMode, workspaceConfig, teamMembers }) {
   const navItems = [
     { id: 'timer', label: 'Timer', icon: Clock },
     { id: 'projects', label: 'Projects', icon: Layers },
@@ -12,6 +12,10 @@ export default function Sidebar({ currentView, setCurrentView, theme, toggleThem
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
+  // Find owner dynamically
+  const owner = teamMembers?.find(m => m.role === 'Owner') || { name: 'Master Wayne', email: 'wayne@trakr.app' };
+  const initials = owner.name.split(' ').map(n => n[0]).join('').toUpperCase();
+
   return (
     <aside className="sidebar">
       <div className="sidebar-logo" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', marginBottom: '32px' }}>
@@ -20,7 +24,7 @@ export default function Sidebar({ currentView, setCurrentView, theme, toggleThem
           <span style={{ fontSize: '20px', fontWeight: '700' }}>trakr<span>.</span></span>
         </div>
         <span style={{ fontSize: '12px', fontWeight: '500', color: 'var(--text-muted)', paddingLeft: '8px', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', whiteSpace: 'nowrap' }}>
-          {workspaceConfig.name || "Jane's Workspace"}
+          {workspaceConfig.name || "Wayne's Workspace"}
         </span>
       </div>
 
@@ -48,11 +52,11 @@ export default function Sidebar({ currentView, setCurrentView, theme, toggleThem
 
         <div className="user-profile" style={{ alignItems: 'flex-start' }}>
           <div className="user-avatar" style={{ marginTop: '4px' }}>
-            JD
+            {initials}
           </div>
           <div className="flex-col" style={{ gap: '2px' }}>
             <div className="flex items-center gap-1">
-              <span className="user-name">Jane Doe</span>
+              <span className="user-name">{owner.name}</span>
               {userPlan === 'owner' && (
                 <span style={{
                   fontSize: '9px',
@@ -71,7 +75,7 @@ export default function Sidebar({ currentView, setCurrentView, theme, toggleThem
                 </span>
               )}
             </div>
-            <span className="user-email">jane.doe@trakr.app</span>
+            <span className="user-email">{owner.email}</span>
             <span style={{
               fontSize: '11px',
               fontWeight: '500',

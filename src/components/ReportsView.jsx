@@ -212,7 +212,7 @@ export default function ReportsView({ timeEntries, projects, teamMembers, userPl
       const projName = project ? project.name : 'No Project';
       const clientName = project ? (projects.find(c => c.id === project.clientId)?.name || 'No Client') : 'No Client';
       const member = teamMembers.find(m => m.id === entry.userId);
-      const memberName = member ? member.name : 'Jane Doe';
+      const memberName = member ? member.name : 'Master Wayne';
       const tagsStr = (entry.tags || []).join('; ');
       
       const formatTime = (iso) => new Date(iso).toLocaleString();

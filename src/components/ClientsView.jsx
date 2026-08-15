@@ -313,8 +313,8 @@ export default function ClientsView({ clients, addClient, deleteClient, projects
 
               {/* Workspace Header */}
               <div className="flex-col" style={{ alignItems: 'flex-end', textAlign: 'right' }}>
-                <span style={{ fontSize: '20px', fontWeight: '700', color: 'var(--color-accent)' }}>{workspaceConfig.name || "Jane's Workspace"}</span>
-                <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>jane.doe@trakr.app</span>
+                <span style={{ fontSize: '20px', fontWeight: '700', color: 'var(--color-accent)' }}>{workspaceConfig.name || "Wayne's Workspace"}</span>
+                <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>wayne@trakr.app</span>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Workspace Provider</span>
               </div>
             </div>
