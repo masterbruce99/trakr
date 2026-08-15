@@ -4,13 +4,16 @@ import TimerView from './components/TimerView';
 import ProjectsView from './components/ProjectsView';
 import TagsView from './components/TagsView';
 import ReportsView from './components/ReportsView';
+import ClientsView from './components/ClientsView';
 
 // CONSTANTS FOR LOCAL STORAGE KEYS
 const STORAGE_ENTRIES = 'trakr_entries';
 const STORAGE_PROJECTS = 'trakr_projects';
 const STORAGE_TAGS = 'trakr_tags';
+const STORAGE_CLIENTS = 'trakr_clients';
 const STORAGE_ACTIVE_TIMER = 'trakr_active_timer';
 const STORAGE_THEME = 'trakr_theme';
+const STORAGE_USER_PLAN = 'trakr_user_plan';
 
 export default function App() {
   // Navigation & Theme
@@ -30,6 +33,11 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
+  const [clients, setClients] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_CLIENTS);
+    return saved ? JSON.parse(saved) : [];
+  });
+
   const [timeEntries, setTimeEntries] = useState(() => {
     const saved = localStorage.getItem(STORAGE_ENTRIES);
     return saved ? JSON.parse(saved) : [];
@@ -40,6 +48,11 @@ export default function App() {
     return saved ? JSON.parse(saved) : null;
   });
 
+  // Plan Mode ('owner' = full free override, 'simulated_free' = paywalled standard plan)
+  const [userPlan, setUserPlan] = useState(() => {
+    return localStorage.getItem(STORAGE_USER_PLAN) || 'owner';
+  });
+
   // Persist States to Local Storage
   useEffect(() => {
     localStorage.setItem(STORAGE_PROJECTS, JSON.stringify(projects));
@@ -48,6 +61,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_TAGS, JSON.stringify(tags));
   }, [tags]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_CLIENTS, JSON.stringify(clients));
+  }, [clients]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_ENTRIES, JSON.stringify(timeEntries));
@@ -66,15 +83,63 @@ export default function App() {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+  useEffect(() => {
+    localStorage.setItem(STORAGE_USER_PLAN, userPlan);
+  }, [userPlan]);
+
+  // LIVE TAB TITLE TICKER FOR ACTIVE TIMER
+  useEffect(() => {
+    let interval = null;
+    if (activeTimer) {
+      const updateTitle = () => {
+        const start = new Date(activeTimer.startTime).getTime();
+        const now = new Date().getTime();
+        const secs = Math.floor((now - start) / 1000);
+        
+        // Format time
+        const hrs = Math.floor(secs / 3600);
+        const mins = Math.floor((secs % 3600) / 60);
+        const scs = Math.floor(secs % 60);
+        const timeStr = [
+          hrs.toString().padStart(2, '0'),
+          mins.toString().padStart(2, '0'),
+          scs.toString().padStart(2, '0')
+        ].join(':');
+
+        document.title = `(${timeStr}) ${activeTimer.description || 'Tracking...'} - trakr.`;
+      };
+      
+      updateTitle();
+      interval = setInterval(updateTitle, 1000);
+    } else {
+      document.title = 'trakr. - Premium Productivity & Time Tracking';
+    }
+
+    return () => {
+      if (interval) clearInterval(interval);
+      document.title = 'trakr. - Premium Productivity & Time Tracking';
+    };
+  }, [activeTimer]);
+
   // View / Mode actions
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
 
+  const togglePlanMode = () => {
+    setUserPlan(prev => prev === 'owner' ? 'simulated_free' : 'owner');
+  };
+
   // Projects actions
   const addProject = (projectData) => {
+    if (userPlan === 'simulated_free' && projects.length >= 3) {
+      alert("You have reached the Free Plan limit of 3 projects. Toggle Owner Mode or upgrade to unlock unlimited projects!");
+      return null;
+    }
+
     const newProject = {
       id: 'proj_' + Math.random().toString(36).substr(2, 9),
+      clientId: '',
       ...projectData
     };
     setProjects(prev => [...prev, newProject]);
@@ -82,18 +147,15 @@ export default function App() {
   };
 
   const deleteProject = (projectId) => {
-    // Delete project
     setProjects(prev => prev.filter(p => p.id !== projectId));
-    // Clear project assignment in entries
     setTimeEntries(prev => prev.map(entry => {
       if (entry.projectId === projectId) {
         return { ...entry, projectId: '' };
       }
       return entry;
     }));
-    // If the active timer was tracking this project, clear it
     if (activeTimer && activeTimer.projectId === projectId) {
-      setActiveTimer(prev => ({ ...prev, projectId: '' }));
+      setActiveTimer(prev => ({ ...prev, ...{ projectId: '' } }));
     }
   };
 
@@ -111,10 +173,7 @@ export default function App() {
     const tagToDelete = tags.find(t => t.id === tagId);
     if (!tagToDelete) return;
     
-    // Delete tag
     setTags(prev => prev.filter(t => t.id !== tagId));
-    
-    // Remove from time entries
     setTimeEntries(prev => prev.map(entry => {
       if (entry.tags && entry.tags.includes(tagToDelete.name)) {
         return {
@@ -125,7 +184,6 @@ export default function App() {
       return entry;
     }));
     
-    // If active timer had this tag, remove it
     if (activeTimer && activeTimer.tags && activeTimer.tags.includes(tagToDelete.name)) {
       setActiveTimer(prev => ({
         ...prev,
@@ -134,9 +192,29 @@ export default function App() {
     }
   };
 
+  // Clients actions
+  const addClient = (name) => {
+    const newClient = {
+      id: 'client_' + Math.random().toString(36).substr(2, 9),
+      name
+    };
+    setClients(prev => [...prev, newClient]);
+    return newClient;
+  };
+
+  const deleteClient = (clientId) => {
+    setClients(prev => prev.filter(c => c.id !== clientId));
+    // Dissociate projects from deleted client
+    setProjects(prev => prev.map(proj => {
+      if (proj.clientId === clientId) {
+        return { ...proj, clientId: '' };
+      }
+      return proj;
+    }));
+  };
+
   // Timer actions
   const startTimer = (details) => {
-    // If timer is already running, stop it first
     if (activeTimer) {
       stopTimer(activeTimer);
     }
@@ -147,7 +225,7 @@ export default function App() {
       projectId: details.projectId || '',
       tags: details.tags || [],
       billable: details.billable || false,
-      startTime: new Date().toISOString()
+      startTime: details.startTime || new Date().toISOString()
     };
     setActiveTimer(newActive);
   };
@@ -166,7 +244,7 @@ export default function App() {
       billable: updatedDetails.billable !== undefined ? updatedDetails.billable : activeTimer.billable,
       startTime: activeTimer.startTime,
       endTime: endTime,
-      duration: duration > 0 ? duration : 1 // minimum 1 second duration
+      duration: duration > 0 ? duration : 1
     };
     
     setTimeEntries(prev => [finalEntry, ...prev]);
@@ -178,17 +256,14 @@ export default function App() {
   };
 
   const updateTimeEntry = (entryId, updatedFields) => {
-    // Check if updating active timer
     if (activeTimer && activeTimer.id === entryId) {
       setActiveTimer(prev => ({ ...prev, ...updatedFields }));
       return;
     }
     
-    // Otherwise update logged entries
     setTimeEntries(prev => prev.map(entry => {
       if (entry.id === entryId) {
         const updated = { ...entry, ...updatedFields };
-        // Recalculate duration if start/end times change
         if (updatedFields.startTime || updatedFields.endTime) {
           const duration = Math.floor((new Date(updated.endTime).getTime() - new Date(updated.startTime).getTime()) / 1000);
           updated.duration = duration > 0 ? duration : 1;
@@ -208,23 +283,28 @@ export default function App() {
             timeEntries={timeEntries}
             projects={projects}
             tags={tags}
+            clients={clients}
             addProject={addProject}
             addTag={addTag}
+            addClient={addClient}
             addTimeEntry={(entry) => setTimeEntries(prev => [entry, ...prev])}
             deleteTimeEntry={deleteTimeEntry}
             updateTimeEntry={updateTimeEntry}
             activeTimer={activeTimer}
             startTimer={startTimer}
             stopTimer={stopTimer}
+            userPlan={userPlan}
           />
         );
       case 'projects':
         return (
           <ProjectsView
             projects={projects}
+            clients={clients}
             addProject={addProject}
             deleteProject={deleteProject}
             timeEntries={timeEntries}
+            userPlan={userPlan}
           />
         );
       case 'tags':
@@ -235,11 +315,22 @@ export default function App() {
             deleteTag={deleteTag}
           />
         );
+      case 'clients':
+        return (
+          <ClientsView
+            clients={clients}
+            addClient={addClient}
+            deleteClient={deleteClient}
+            projects={projects}
+            timeEntries={timeEntries}
+          />
+        );
       case 'reports':
         return (
           <ReportsView
             timeEntries={timeEntries}
             projects={projects}
+            userPlan={userPlan}
           />
         );
       default:
@@ -254,6 +345,8 @@ export default function App() {
         setCurrentView={setCurrentView}
         theme={theme}
         toggleTheme={toggleTheme}
+        userPlan={userPlan}
+        togglePlanMode={togglePlanMode}
       />
       <main className="main-content">
         <div className="scrollable-area">

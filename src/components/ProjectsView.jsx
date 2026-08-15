@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, DollarSign, Clock, Tag } from 'lucide-react';
+import { Plus, Trash2, DollarSign, Clock, Layers, Briefcase, Sparkles } from 'lucide-react';
 import { formatDurationShort, formatCurrency } from '../utils';
 
 const PROJECT_COLORS = [
@@ -13,29 +13,33 @@ const PROJECT_COLORS = [
   '#6b778c'  // Slate Grey
 ];
 
-export default function ProjectsView({ projects, addProject, deleteProject, timeEntries }) {
+export default function ProjectsView({ projects, clients, addProject, deleteProject, timeEntries, userPlan }) {
   const [name, setName] = useState('');
   const [color, setColor] = useState(PROJECT_COLORS[0]);
   const [rate, setRate] = useState('0');
+  const [selectedClientId, setSelectedClientId] = useState('');
   const [isCreating, setIsCreating] = useState(false);
 
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim()) return;
 
-    addProject({
+    const newProj = addProject({
       name: name.trim(),
       color,
-      rate: parseFloat(rate) || 0
+      rate: parseFloat(rate) || 0,
+      clientId: selectedClientId
     });
 
-    setName('');
-    setColor(PROJECT_COLORS[0]);
-    setRate('0');
-    setIsCreating(false);
+    if (newProj) {
+      setName('');
+      setColor(PROJECT_COLORS[0]);
+      setRate('0');
+      setSelectedClientId('');
+      setIsCreating(false);
+    }
   };
 
-  // Calculate stats per project
   const getProjectStats = (projectId) => {
     const entries = timeEntries.filter(entry => entry.projectId === projectId);
     const totalDuration = entries.reduce((sum, entry) => sum + entry.duration, 0);
@@ -55,6 +59,8 @@ export default function ProjectsView({ projects, addProject, deleteProject, time
     };
   };
 
+  const hitLimit = userPlan === 'simulated_free' && projects.length >= 3;
+
   return (
     <div className="animate-slide-in">
       <div className="flex justify-between items-center" style={{ marginBottom: '24px' }}>
@@ -68,93 +74,161 @@ export default function ProjectsView({ projects, addProject, deleteProject, time
       </div>
 
       {isCreating && (
-        <form onSubmit={handleSubmit} className="glass-card animate-slide-in" style={{ marginBottom: '24px', maxWidth: '600px' }}>
-          <h2 style={{ marginBottom: '16px' }}>Create New Project</h2>
-          <div className="form-group">
-            <label className="form-label">Project Name</label>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="e.g. Design Redesign"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              autoFocus
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Hourly Billing Rate ($)</label>
-            <div style={{ position: 'relative' }}>
-              <DollarSign size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-secondary)' }} />
-              <input
-                type="number"
-                className="form-input"
-                style={{ paddingLeft: '32px' }}
-                placeholder="0.00"
-                value={rate}
-                onChange={(e) => setRate(e.target.value)}
-                min="0"
-                step="0.01"
-              />
+        <div style={{ marginBottom: '32px', maxWidth: '600px' }}>
+          {hitLimit ? (
+            /* SIMULATED PRO PAYWALL BLOCKER FOR PROJECTS */
+            <div className="glass-card flex-col items-center text-center animate-slide-in" style={{
+              padding: '32px',
+              border: '1px solid rgba(229,124,216,0.3)',
+              background: 'linear-gradient(135deg, rgba(20, 20, 25, 0.9) 0%, rgba(25, 10, 25, 0.95) 100%)',
+              borderRadius: 'var(--radius-md)',
+              boxShadow: '0 8px 32px rgba(229, 124, 216, 0.1)'
+            }}>
+              <div style={{
+                width: '54px',
+                height: '54px',
+                borderRadius: '50%',
+                backgroundColor: 'rgba(229, 124, 216, 0.1)',
+                color: 'var(--color-accent)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                margin: '0 auto 16px'
+              }}>
+                <Sparkles size={26} />
+              </div>
+              <h3 style={{ fontSize: '20px', fontWeight: '700', marginBottom: '8px' }}>Unlock Unlimited Projects</h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: '1.5', marginBottom: '24px' }}>
+                You have reached the Free Plan limit of **3 projects**. Upgrade to Pro to create unlimited projects, assign hourly billing rates, and get client-grouped tracking.
+              </p>
+              <div className="flex justify-center gap-3">
+                <button type="button" className="btn btn-secondary" onClick={() => setIsCreating(false)}>
+                  Go Back
+                </button>
+                <button type="button" className="btn btn-primary" onClick={() => alert("Simulation Paywall: In a production environment, this opens the Stripe billing checkout portal.")}>
+                  Upgrade for $10/mo
+                </button>
+              </div>
             </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Project Color</label>
-            <div className="flex" style={{ gap: '10px', flexWrap: 'wrap', marginTop: '8px' }}>
-              {PROJECT_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '50%',
-                    backgroundColor: c,
-                    border: color === c ? '3px solid white' : '1px solid transparent',
-                    cursor: 'pointer',
-                    boxShadow: color === c ? '0 0 0 2px var(--color-accent)' : 'none',
-                    transition: 'var(--transition-smooth)'
-                  }}
+          ) : (
+            /* PROJECT CREATOR FORM */
+            <form onSubmit={handleSubmit} className="glass-card animate-slide-in">
+              <h2 style={{ marginBottom: '16px' }}>Create New Project</h2>
+              
+              <div className="form-group">
+                <label className="form-label">Project Name</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g. Design Redesign"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  autoFocus
                 />
-              ))}
-            </div>
-          </div>
+              </div>
 
-          <div className="flex justify-end gap-2" style={{ marginTop: '24px' }}>
-            <button type="button" className="btn btn-secondary" onClick={() => setIsCreating(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary">
-              Create Project
-            </button>
-          </div>
-        </form>
+              <div className="form-group">
+                <label className="form-label">Client (Optional)</label>
+                <select
+                  className="form-input"
+                  style={{ background: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+                  value={selectedClientId}
+                  onChange={(e) => setSelectedClientId(e.target.value)}
+                >
+                  <option value="">No Client</option>
+                  {clients.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Hourly Billing Rate ($)</label>
+                <div style={{ position: 'relative' }}>
+                  <DollarSign size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-secondary)' }} />
+                  <input
+                    type="number"
+                    className="form-input"
+                    style={{ paddingLeft: '32px' }}
+                    placeholder="0.00"
+                    value={rate}
+                    onChange={(e) => setRate(e.target.value)}
+                    min="0"
+                    step="0.01"
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Project Color</label>
+                <div className="flex" style={{ gap: '10px', flexWrap: 'wrap', marginTop: '8px' }}>
+                  {PROJECT_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setColor(c)}
+                      style={{
+                        width: '32px',
+                        height: '32px',
+                        borderRadius: '50%',
+                        backgroundColor: c,
+                        border: color === c ? '3px solid white' : '1px solid transparent',
+                        cursor: 'pointer',
+                        boxShadow: color === c ? '0 0 0 2px var(--color-accent)' : 'none',
+                        transition: 'var(--transition-premium)'
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2" style={{ marginTop: '24px' }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setIsCreating(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary">
+                  Create Project
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
       )}
 
+      {/* PROJECTS LISTING */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
         gap: '20px'
       }}>
         {projects.map((project) => {
           const stats = getProjectStats(project.id);
+          const client = clients.find(c => c.id === project.clientId);
           return (
-            <div key={project.id} className="glass-card flex flex-col justify-between" style={{ minHeight: '160px' }}>
+            <div key={project.id} className="glass-card flex flex-col justify-between" style={{ minHeight: '180px' }}>
               <div>
-                <div className="flex items-center justify-between" style={{ marginBottom: '12px' }}>
-                  <div className="flex items-center gap-2">
-                    <span style={{
-                      width: '12px',
-                      height: '12px',
-                      borderRadius: '50%',
-                      backgroundColor: project.color,
-                      display: 'inline-block'
-                    }} />
-                    <h3 style={{ fontSize: '18px', fontWeight: '600' }}>{project.name}</h3>
+                <div className="flex items-center justify-between" style={{ marginBottom: '8px' }}>
+                  <div className="flex-col">
+                    <div className="flex items-center gap-2">
+                      <span style={{
+                        width: '12px',
+                        height: '12px',
+                        borderRadius: '50%',
+                        backgroundColor: project.color,
+                        display: 'inline-block'
+                      }} />
+                      <h3 style={{ fontSize: '18px', fontWeight: '600' }}>{project.name}</h3>
+                    </div>
+                    {/* Client display */}
+                    {client && (
+                      <span className="flex items-center gap-1" style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '20px', marginTop: '2px' }}>
+                        <Briefcase size={10} />
+                        {client.name}
+                      </span>
+                    )}
                   </div>
+
                   <button
                     onClick={() => deleteProject(project.id)}
                     style={{
@@ -164,7 +238,7 @@ export default function ProjectsView({ projects, addProject, deleteProject, time
                       cursor: 'pointer',
                       padding: '4px',
                       borderRadius: 'var(--radius-sm)',
-                      transition: 'var(--transition-smooth)'
+                      transition: 'var(--transition-premium)'
                     }}
                     onMouseEnter={(e) => e.currentTarget.style.color = 'var(--color-danger)'}
                     onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
@@ -173,7 +247,7 @@ export default function ProjectsView({ projects, addProject, deleteProject, time
                   </button>
                 </div>
 
-                <div className="flex flex-col gap-2" style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '16px' }}>
+                <div className="flex flex-col gap-2" style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '16px', marginTop: '12px' }}>
                   <div className="flex items-center gap-2">
                     <Clock size={14} style={{ color: 'var(--text-muted)' }} />
                     <span>Total Tracked: <strong>{formatDurationShort(stats.totalDuration)}</strong></span>

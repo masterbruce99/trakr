@@ -1,19 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Play, Square, Folder, Tag as TagIcon, DollarSign, Trash2, Calendar, Plus } from 'lucide-react';
+import { Play, Square, Folder, Tag as TagIcon, DollarSign, Trash2, Calendar, Plus, Clock, ListPlus, Check } from 'lucide-react';
 import { formatDuration, groupEntriesByDate } from '../utils';
+
+// Helper to convert date to ISO string without seconds/timezone for input datetime-local
+const toLocalDateTimeString = (date) => {
+  const tzOffset = date.getTimezoneOffset() * 60000;
+  return new Date(date - tzOffset).toISOString().slice(0, 16);
+};
 
 export default function TimerView({
   timeEntries,
   projects,
   tags,
+  clients,
   addProject,
   addTag,
+  addClient,
   addTimeEntry,
   deleteTimeEntry,
   updateTimeEntry,
   activeTimer,
   startTimer,
-  stopTimer
+  stopTimer,
+  userPlan
 }) {
   // Timer Bar States
   const [desc, setDesc] = useState('');
@@ -22,10 +31,20 @@ export default function TimerView({
   const [billable, setBillable] = useState(false);
   const [elapsed, setElapsed] = useState(0);
 
+  // Manual Mode States
+  const [isManualMode, setIsManualMode] = useState(false);
+  const [manualStart, setManualStart] = useState(() => {
+    const oneHourAgo = new Date();
+    oneHourAgo.setHours(oneHourAgo.getHours() - 1);
+    return toLocalDateTimeString(oneHourAgo);
+  });
+  const [manualEnd, setManualEnd] = useState(() => toLocalDateTimeString(new Date()));
+
   // Dropdown States
   const [showProjDropdown, setShowProjDropdown] = useState(false);
   const [showTagDropdown, setShowTagDropdown] = useState(false);
   const [newProjName, setNewProjName] = useState('');
+  const [newProjClient, setNewProjClient] = useState('');
   const [newTagName, setNewTagName] = useState('');
 
   // Refs for closing dropdowns on click outside
@@ -39,7 +58,8 @@ export default function TimerView({
       setSelectedProjId(activeTimer.projectId || '');
       setSelectedTags(activeTimer.tags || []);
       setBillable(activeTimer.billable || false);
-    } else {
+      setIsManualMode(false); // Force timer mode if running
+    } else if (!isManualMode) {
       setDesc('');
       setSelectedProjId('');
       setSelectedTags([]);
@@ -82,7 +102,6 @@ export default function TimerView({
 
   const handleStartStop = () => {
     if (activeTimer) {
-      // Stop tracking
       stopTimer({
         description: desc,
         projectId: selectedProjId,
@@ -90,7 +109,6 @@ export default function TimerView({
         billable: billable
       });
     } else {
-      // Start tracking
       startTimer({
         description: desc,
         projectId: selectedProjId,
@@ -100,18 +118,72 @@ export default function TimerView({
     }
   };
 
+  const handleManualAdd = (e) => {
+    e.preventDefault();
+    const startMs = new Date(manualStart).getTime();
+    const endMs = new Date(manualEnd).getTime();
+    
+    if (isNaN(startMs) || isNaN(endMs)) {
+      alert('Please select valid start and end dates/times.');
+      return;
+    }
+
+    if (endMs <= startMs) {
+      alert('End time must be after the start time.');
+      return;
+    }
+
+    const duration = Math.floor((endMs - startMs) / 1000);
+
+    const newEntry = {
+      id: 'time_' + Math.random().toString(36).substr(2, 9),
+      description: desc,
+      projectId: selectedProjId,
+      tags: selectedTags,
+      billable: billable,
+      startTime: new Date(manualStart).toISOString(),
+      endTime: new Date(manualEnd).toISOString(),
+      duration: duration
+    };
+
+    addTimeEntry(newEntry);
+
+    // Reset fields
+    setDesc('');
+    setSelectedProjId('');
+    setSelectedTags([]);
+    setBillable(false);
+    
+    const oneHourAgo = new Date();
+    oneHourAgo.setHours(oneHourAgo.getHours() - 1);
+    setManualStart(toLocalDateTimeString(oneHourAgo));
+    setManualEnd(toLocalDateTimeString(new Date()));
+  };
+
   const handleCreateProjectInline = (e) => {
     e.preventDefault();
     if (!newProjName.trim()) return;
+
+    if (userPlan === 'simulated_free' && projects.length >= 3) {
+      alert("You have reached the Free Plan limit of 3 projects. Toggle Owner Mode in the sidebar or upgrade to create more projects!");
+      return;
+    }
+
     const colors = ['#e57cd8', '#4bc87f', '#00b8d9', '#ffab00', '#6554c0', '#ff5630'];
     const randomColor = colors[Math.floor(Math.random() * colors.length)];
+    
     const newProj = addProject({
       name: newProjName.trim(),
       color: randomColor,
-      rate: 0
+      rate: 0,
+      clientId: newProjClient
     });
-    setSelectedProjId(newProj.id);
+
+    if (newProj) {
+      setSelectedProjId(newProj.id);
+    }
     setNewProjName('');
+    setNewProjClient('');
     setShowProjDropdown(false);
   };
 
@@ -160,11 +232,11 @@ export default function TimerView({
         backgroundColor: 'var(--bg-secondary)',
         border: '1px solid var(--border-color)',
         borderRadius: 'var(--radius-md)',
-        boxShadow: activeTimer ? '0 0 15px rgba(229, 124, 216, 0.15)' : 'var(--shadow-sm)',
+        boxShadow: activeTimer ? '0 0 20px rgba(229, 124, 216, 0.2)' : 'var(--shadow-sm)',
         borderColor: activeTimer ? 'var(--color-accent)' : 'var(--border-color)',
-        transition: 'var(--transition-smooth)',
+        transition: 'var(--transition-premium)',
         flexWrap: 'wrap',
-        gap: '12px'
+        gap: '16px'
       }}>
         {/* Description Input */}
         <input
@@ -173,7 +245,7 @@ export default function TimerView({
           className="form-input"
           style={{
             flex: 1,
-            minWidth: '200px',
+            minWidth: '220px',
             background: 'none',
             border: 'none',
             fontSize: '16px',
@@ -189,7 +261,9 @@ export default function TimerView({
           }}
         />
 
+        {/* Tracker Controls */}
         <div className="flex items-center gap-4" style={{ flexWrap: 'wrap' }}>
+          
           {/* Project Picker */}
           <div style={{ position: 'relative' }} ref={projDropdownRef}>
             <button
@@ -225,9 +299,9 @@ export default function TimerView({
                 top: '40px',
                 right: '0',
                 zIndex: 100,
-                width: '240px',
-                padding: '8px',
-                maxHeight: '300px',
+                width: '260px',
+                padding: '10px',
+                maxHeight: '340px',
                 overflowY: 'auto'
               }}>
                 <div style={{
@@ -254,41 +328,59 @@ export default function TimerView({
                   No Project
                 </button>
 
-                {projects.map(proj => (
-                  <button
-                    key={proj.id}
-                    className="nav-item w-full flex items-center justify-between"
-                    style={{ background: 'none', border: 'none', textAlign: 'left', padding: '6px 8px', fontSize: '13px' }}
-                    onClick={() => {
-                      setSelectedProjId(proj.id);
-                      if (activeTimer) updateTimeEntry(activeTimer.id, { projectId: proj.id });
-                      setShowProjDropdown(false);
-                    }}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: proj.color }} />
-                      <span>{proj.name}</span>
-                    </div>
-                  </button>
-                ))}
+                {projects.map(proj => {
+                  const client = clients.find(c => c.id === proj.clientId);
+                  return (
+                    <button
+                      key={proj.id}
+                      className="nav-item w-full flex items-center justify-between"
+                      style={{ background: 'none', border: 'none', textAlign: 'left', padding: '6px 8px', fontSize: '13px' }}
+                      onClick={() => {
+                        setSelectedProjId(proj.id);
+                        if (activeTimer) updateTimeEntry(activeTimer.id, { projectId: proj.id });
+                        setShowProjDropdown(false);
+                      }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: proj.color }} />
+                        <span>{proj.name}</span>
+                        {client && <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>({client.name})</span>}
+                      </div>
+                    </button>
+                  );
+                })}
 
                 <form onSubmit={handleCreateProjectInline} style={{
                   borderTop: '1px solid var(--border-color)',
                   marginTop: '8px',
                   paddingTop: '8px',
                   display: 'flex',
-                  gap: '4px'
+                  flexDirection: 'column',
+                  gap: '6px'
                 }}>
+                  <div style={{ fontSize: '11px', fontWeight: '500', color: 'var(--text-muted)' }}>Create New Project:</div>
                   <input
                     type="text"
-                    placeholder="New project..."
+                    placeholder="Project name..."
                     className="form-input"
-                    style={{ fontSize: '12px', padding: '6px' }}
+                    style={{ fontSize: '12px', padding: '6px 10px' }}
                     value={newProjName}
                     onChange={(e) => setNewProjName(e.target.value)}
                   />
-                  <button type="submit" className="btn btn-primary" style={{ padding: '6px 8px' }}>
-                    <Plus size={14} />
+                  <select
+                    className="form-input"
+                    style={{ fontSize: '12px', padding: '4px 8px', background: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}
+                    value={newProjClient}
+                    onChange={(e) => setNewProjClient(e.target.value)}
+                  >
+                    <option value="">No Client</option>
+                    {clients.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                  <button type="submit" className="btn btn-primary" style={{ padding: '6px', fontSize: '12px' }}>
+                    <Plus size={12} />
+                    <span>Create</span>
                   </button>
                 </form>
               </div>
@@ -407,7 +499,7 @@ export default function TimerView({
               borderRadius: '50%',
               color: billable ? 'var(--color-accent)' : 'var(--text-muted)',
               cursor: 'pointer',
-              transition: 'var(--transition-smooth)'
+              transition: 'var(--transition-premium)'
             }}
             onClick={() => {
               setBillable(!billable);
@@ -419,61 +511,123 @@ export default function TimerView({
             <DollarSign size={18} />
           </button>
 
-          {/* Timer Display */}
-          <span style={{
-            fontSize: '20px',
-            fontFamily: 'monospace',
-            fontWeight: '600',
-            minWidth: '80px',
-            textAlign: 'right'
-          }}>
-            {formatDuration(elapsed)}
-          </span>
-
-          {/* Start/Stop Button */}
+          {/* Mode Switcher: Timer vs Manual (Locked if active timer running) */}
           <button
-            onClick={handleStartStop}
-            className={`btn ${activeTimer ? 'animate-pulse' : ''}`}
+            type="button"
+            className="btn btn-secondary"
+            disabled={!!activeTimer}
+            title={activeTimer ? 'Stop active tracking to change modes' : 'Toggle Timer / Manual modes'}
+            onClick={() => setIsManualMode(!isManualMode)}
             style={{
-              width: '44px',
-              height: '44px',
+              padding: '6px',
               borderRadius: '50%',
-              backgroundColor: activeTimer ? 'var(--color-danger)' : 'var(--color-success)',
-              color: 'white',
-              border: 'none',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transition: 'var(--transition-smooth)'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = activeTimer
-                ? 'var(--color-danger-hover)'
-                : 'var(--color-success-hover)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = activeTimer
-                ? 'var(--color-danger)'
-                : 'var(--color-success)';
+              width: '32px',
+              height: '32px',
+              opacity: activeTimer ? 0.3 : 1
             }}
           >
-            {activeTimer ? <Square size={16} fill="white" /> : <Play size={16} fill="white" style={{ marginLeft: '2px' }} />}
+            {isManualMode ? <Clock size={16} /> : <ListPlus size={16} />}
           </button>
+
+          {/* Render Mode inputs */}
+          {isManualMode ? (
+            /* MANUAL MODE INPUTS & ADD BUTTON */
+            <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
+              <div className="flex items-center gap-1.5" style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Start</span>
+                <input
+                  type="datetime-local"
+                  className="form-input"
+                  style={{
+                    padding: '4px 8px',
+                    fontSize: '13px',
+                    width: '180px',
+                    background: 'var(--bg-secondary)'
+                  }}
+                  value={manualStart}
+                  onChange={(e) => setManualStart(e.target.value)}
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5" style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>End</span>
+                <input
+                  type="datetime-local"
+                  className="form-input"
+                  style={{
+                    padding: '4px 8px',
+                    fontSize: '13px',
+                    width: '180px',
+                    background: 'var(--bg-secondary)'
+                  }}
+                  value={manualEnd}
+                  onChange={(e) => setManualEnd(e.target.value)}
+                />
+              </div>
+
+              <button
+                onClick={handleManualAdd}
+                className="btn btn-primary"
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '50%',
+                  padding: 0
+                }}
+                title="Log manual time entry"
+              >
+                <Check size={16} />
+              </button>
+            </div>
+          ) : (
+            /* TIMER MODE INTERFACE */
+            <div className="flex items-center gap-3">
+              <span style={{
+                fontSize: '22px',
+                fontFamily: 'monospace',
+                fontWeight: '600',
+                minWidth: '88px',
+                textAlign: 'right'
+              }}>
+                {formatDuration(elapsed)}
+              </span>
+
+              <button
+                onClick={handleStartStop}
+                className={`btn ${activeTimer ? 'animate-pulse' : ''}`}
+                style={{
+                  width: '44px',
+                  height: '44px',
+                  borderRadius: '50%',
+                  backgroundColor: activeTimer ? 'var(--color-danger)' : 'var(--color-success)',
+                  color: 'white',
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'var(--transition-premium)'
+                }}
+              >
+                {activeTimer ? <Square size={16} fill="white" /> : <Play size={16} fill="white" style={{ marginLeft: '2px' }} />}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* 2. TIME LOG LIST */}
-      <div className="flex-col" style={{ gap: '24px', flex: 1, overflowY: 'auto', paddingBottom: '40px' }}>
+      <div className="flex-col" style={{ gap: '28px', flex: 1, overflowY: 'auto', paddingBottom: '40px' }}>
         {groupedEntries.length === 0 ? (
           <div style={{
-            padding: '48px 24px',
+            padding: '56px 24px',
             textAlign: 'center',
             color: 'var(--text-secondary)',
             border: '2px dashed var(--border-color)',
-            borderRadius: 'var(--radius-md)'
+            borderRadius: 'var(--radius-md)',
+            background: 'rgba(255, 255, 255, 0.01)'
           }}>
-            No tracked entries yet. Put in a description and hit Play to track your first task!
+            No tracked entries yet. Log a task above using the Timer or Manual modes to begin!
           </div>
         ) : (
           groupedEntries.map((group) => (
@@ -481,7 +635,7 @@ export default function TimerView({
               {/* Day Header */}
               <div className="flex justify-between items-center" style={{
                 padding: '0 8px',
-                marginBottom: '10px',
+                marginBottom: '12px',
                 fontSize: '14px',
                 color: 'var(--text-secondary)'
               }}>
@@ -495,23 +649,23 @@ export default function TimerView({
               <div className="glass-card" style={{ padding: '0', overflow: 'hidden' }}>
                 {group.entries.map((entry, index) => {
                   const project = projects.find(p => p.id === entry.projectId);
+                  const client = project ? clients.find(c => c.id === project.clientId) : null;
                   return (
                     <div
                       key={entry.id}
                       className="flex items-center justify-between"
                       style={{
-                        padding: '12px 20px',
+                        padding: '14px 24px',
                         borderBottom: index === group.entries.length - 1 ? 'none' : '1px solid var(--border-color)',
-                        transition: 'var(--transition-smooth)',
+                        transition: 'var(--transition-premium)',
                         flexWrap: 'wrap',
                         gap: '12px'
                       }}
                       onMouseEnter={(e) => e.currentTarget.style.backgroundColor = 'var(--bg-hover)'}
                       onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                     >
-                      {/* Left: Description & Project */}
-                      <div className="flex items-center gap-4" style={{ flex: 1, minWidth: '250px' }}>
-                        {/* Borderless Editable Description */}
+                      {/* Left: Description & Project + Client badge */}
+                      <div className="flex items-center gap-4" style={{ flex: 1, minWidth: '260px' }}>
                         <input
                           type="text"
                           className="form-input"
@@ -530,53 +684,38 @@ export default function TimerView({
                           onChange={(e) => updateTimeEntry(entry.id, { description: e.target.value })}
                         />
 
-                        {/* Project Badge */}
                         {project ? (
                           <div className="flex items-center gap-1.5" style={{
                             fontSize: '12px',
                             fontWeight: '500',
                             color: project.color,
-                            border: `1px solid ${project.color}33`,
-                            padding: '2px 8px',
+                            border: `1px solid ${project.color}25`,
+                            padding: '3px 10px',
                             borderRadius: 'var(--radius-full)',
-                            backgroundColor: `${project.color}11`
+                            backgroundColor: `${project.color}08`
                           }}>
                             <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: project.color }} />
-                            {project.name}
+                            <span>{project.name}</span>
+                            {client && <span style={{ color: 'var(--text-muted)', fontSize: '10px', marginLeft: '2px' }}>• {client.name}</span>}
                           </div>
                         ) : (
-                          <button
-                            className="flex items-center gap-1.5"
-                            style={{
-                              fontSize: '12px',
-                              color: 'var(--text-muted)',
-                              border: '1px dashed var(--border-color)',
-                              padding: '2px 8px',
-                              borderRadius: 'var(--radius-full)',
-                              background: 'none',
-                              cursor: 'pointer'
-                            }}
-                            onClick={(e) => {
-                              // We can open project dropdown here if desired, or let users assign via dashboard
-                            }}
-                          >
-                            + Project
-                          </button>
+                          <span style={{ fontSize: '11px', color: 'var(--text-muted)', border: '1px dashed var(--border-color)', padding: '2px 8px', borderRadius: 'var(--radius-full)' }}>
+                            No Project
+                          </span>
                         )}
                       </div>
 
                       {/* Right: Tags, Billable, Times, Actions */}
-                      <div className="flex items-center gap-4" style={{ flexWrap: 'wrap' }}>
-                        {/* Tags list */}
+                      <div className="flex items-center gap-5" style={{ flexWrap: 'wrap' }}>
                         {entry.tags && entry.tags.length > 0 && (
-                          <div className="flex gap-1" style={{ flexWrap: 'wrap' }}>
+                          <div className="flex gap-1.5" style={{ flexWrap: 'wrap' }}>
                             {entry.tags.map(t => (
                               <span key={t} style={{
                                 fontSize: '11px',
                                 background: 'var(--bg-active)',
-                                border: '1px solid var(--border-light)',
+                                border: '1px solid var(--border-color)',
                                 color: 'var(--text-secondary)',
-                                padding: '1px 6px',
+                                padding: '2px 8px',
                                 borderRadius: 'var(--radius-sm)'
                               }}>
                                 {t}
@@ -585,30 +724,26 @@ export default function TimerView({
                           </div>
                         )}
 
-                        {/* Billable Status */}
                         {entry.billable && (
                           <DollarSign size={15} style={{ color: 'var(--color-accent)' }} />
                         )}
 
-                        {/* Start - End Time */}
                         <div style={{ fontSize: '12px', color: 'var(--text-secondary)', minWidth: '110px', textAlign: 'right' }}>
                           {new Date(entry.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           {' - '}
                           {new Date(entry.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </div>
 
-                        {/* Duration */}
                         <span style={{
                           fontFamily: 'monospace',
                           fontWeight: '600',
                           fontSize: '14px',
-                          minWidth: '64px',
+                          minWidth: '68px',
                           textAlign: 'right'
                         }}>
                           {formatDuration(entry.duration)}
                         </span>
 
-                        {/* Inline Actions */}
                         <div className="flex items-center gap-1">
                           <button
                             onClick={() => handleRestartEntry(entry)}
@@ -617,10 +752,11 @@ export default function TimerView({
                               background: 'none',
                               color: 'var(--text-muted)',
                               cursor: 'pointer',
-                              padding: '4px',
-                              borderRadius: 'var(--radius-sm)'
+                              padding: '6px',
+                              borderRadius: 'var(--radius-sm)',
+                              transition: 'var(--transition-premium)'
                             }}
-                            title="Start tracking this task again"
+                            title="Start tracking again"
                             onMouseEnter={(e) => e.currentTarget.style.color = 'var(--color-success)'}
                             onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-muted)'}
                           >
@@ -634,8 +770,9 @@ export default function TimerView({
                               background: 'none',
                               color: 'var(--text-muted)',
                               cursor: 'pointer',
-                              padding: '4px',
-                              borderRadius: 'var(--radius-sm)'
+                              padding: '6px',
+                              borderRadius: 'var(--radius-sm)',
+                              transition: 'var(--transition-premium)'
                             }}
                             title="Delete entry"
                             onMouseEnter={(e) => e.currentTarget.style.color = 'var(--color-danger)'}
