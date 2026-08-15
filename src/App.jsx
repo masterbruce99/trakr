@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { fetchFullDB, syncFullDB } from './api';
 import Sidebar from './components/Sidebar';
 import TimerView from './components/TimerView';
 import ProjectsView from './components/ProjectsView';
@@ -86,6 +87,51 @@ export default function App() {
   const [userPlan, setUserPlan] = useState(() => {
     return localStorage.getItem(STORAGE_USER_PLAN) || 'owner';
   });
+
+  const [isFirstLoad, setIsFirstLoad] = useState(true);
+
+  // Load from API on mount
+  useEffect(() => {
+    async function loadData() {
+      const remoteDB = await fetchFullDB();
+      if (remoteDB) {
+        if (remoteDB.projects) setProjects(remoteDB.projects);
+        if (remoteDB.tags) setTags(remoteDB.tags);
+        if (remoteDB.clients) setClients(remoteDB.clients);
+        if (remoteDB.entries) setTimeEntries(remoteDB.entries);
+        if (remoteDB.tasks) setTasks(remoteDB.tasks);
+        if (remoteDB.teamMembers) setTeamMembers(remoteDB.teamMembers);
+        if (remoteDB.workspaceConfig) setWorkspaceConfig(remoteDB.workspaceConfig);
+        if (remoteDB.starredEntries) setStarredEntries(remoteDB.starredEntries);
+      }
+    }
+    loadData();
+  }, []);
+
+  // Sync to API on state changes
+  useEffect(() => {
+    if (isFirstLoad) {
+      setIsFirstLoad(false);
+      return;
+    }
+    
+    const dbState = {
+      projects,
+      tags,
+      clients,
+      entries: timeEntries,
+      tasks,
+      teamMembers,
+      workspaceConfig,
+      starredEntries
+    };
+    
+    const delayDebounce = setTimeout(() => {
+      syncFullDB(dbState);
+    }, 600);
+
+    return () => clearTimeout(delayDebounce);
+  }, [projects, tags, clients, timeEntries, tasks, teamMembers, workspaceConfig, starredEntries]);
 
   // Persist States to Local Storage
   useEffect(() => {

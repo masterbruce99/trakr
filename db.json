@@ -1,0 +1,28 @@
+{
+  "entries": [],
+  "projects": [],
+  "tags": [],
+  "clients": [],
+  "tasks": [],
+  "teamMembers": [
+    {
+      "id": "master_wayne_owner",
+      "name": "Master Wayne",
+      "email": "wayne@trakr.app",
+      "role": "Owner"
+    },
+    {
+      "id": "m1_alex",
+      "name": "Alex Smith",
+      "email": "alex@trakr.app",
+      "role": "Member"
+    }
+  ],
+  "workspaceConfig": {
+    "name": "Wayne's Workspace",
+    "currency": "$",
+    "defaultRate": 0,
+    "weeklyTarget": 40
+  },
+  "starredEntries": []
+}
