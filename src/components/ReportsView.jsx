@@ -9,6 +9,9 @@ export default function ReportsView({ timeEntries, projects, teamMembers, userPl
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   
+  // Workspace Logs Auditor state
+  const [activeAuditTab, setActiveAuditTab] = useState(null); // null, 'projects', 'tags', 'durations'
+  
   // Team filter
   const [filterUserId, setFilterUserId] = useState('');
 
@@ -201,6 +204,16 @@ export default function ReportsView({ timeEntries, projects, teamMembers, userPl
 
   // CSV EXPORTER
   const exportToCSV = () => {
+    if (userPlan !== 'owner') {
+      alert("Only the workspace Owner can download CSV exports. Please switch to Owner Mode.");
+      return;
+    }
+    const pwd = prompt("Enter owner password to download this CSV report:");
+    if (pwd !== 'helloworld') {
+      alert("Incorrect owner password. Access denied.");
+      return;
+    }
+
     if (filteredEntries.length === 0) {
       alert("No time entries recorded in the selected period to export.");
       return;
@@ -484,6 +497,125 @@ export default function ReportsView({ timeEntries, projects, teamMembers, userPl
             </div>
           </div>
         </div>
+
+        {/* WORKSPACE LOGS AUDITOR PANEL */}
+        {(() => {
+          const noProj = filteredEntries.filter(e => !e.projectId);
+          const noTags = filteredEntries.filter(e => !e.tags || e.tags.length === 0);
+          const anomalies = filteredEntries.filter(e => e.duration < 60 || e.duration > 43200);
+
+          return (
+            <div className="glass-card flex-col animate-slide-in" style={{ gap: '16px' }}>
+              <h2 style={{ fontSize: '16px', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+                <Sparkles size={18} style={{ color: 'var(--color-accent)' }} />
+                <span>Workspace Logs Auditor</span>
+              </h2>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
+                Review formatting consistency and spot anomalous durations in your tracked cards.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginTop: '4px' }}>
+                <button
+                  onClick={() => setActiveAuditTab(activeAuditTab === 'projects' ? null : 'projects')}
+                  className="btn flex-col items-center text-center"
+                  style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                    background: activeAuditTab === 'projects' ? 'var(--bg-active)' : 'rgba(255,255,255,0.01)',
+                    cursor: 'pointer',
+                    gap: '6px'
+                  }}
+                >
+                  <span style={{ fontSize: '24px', fontWeight: '800', color: noProj.length > 0 ? 'var(--color-warning)' : 'var(--color-success)' }}>
+                    {noProj.length}
+                  </span>
+                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Missing Projects</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveAuditTab(activeAuditTab === 'tags' ? null : 'tags')}
+                  className="btn flex-col items-center text-center"
+                  style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                    background: activeAuditTab === 'tags' ? 'var(--bg-active)' : 'rgba(255,255,255,0.01)',
+                    cursor: 'pointer',
+                    gap: '6px'
+                  }}
+                >
+                  <span style={{ fontSize: '24px', fontWeight: '800', color: noTags.length > 0 ? 'var(--color-warning)' : 'var(--color-success)' }}>
+                    {noTags.length}
+                  </span>
+                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Missing Tags</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveAuditTab(activeAuditTab === 'durations' ? null : 'durations')}
+                  className="btn flex-col items-center text-center"
+                  style={{
+                    padding: '16px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-color)',
+                    background: activeAuditTab === 'durations' ? 'var(--bg-active)' : 'rgba(255,255,255,0.01)',
+                    cursor: 'pointer',
+                    gap: '6px'
+                  }}
+                >
+                  <span style={{ fontSize: '24px', fontWeight: '800', color: anomalies.length > 0 ? '#ff5630' : 'var(--color-success)' }}>
+                    {anomalies.length}
+                  </span>
+                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Anomalous Durations</span>
+                </button>
+              </div>
+
+              {/* Auditor Expansion Results list */}
+              {activeAuditTab && (
+                <div className="animate-slide-in flex-col" style={{
+                  marginTop: '12px',
+                  borderTop: '1px solid var(--border-color)',
+                  paddingTop: '16px',
+                  gap: '8px'
+                }}>
+                  <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '4px' }}>
+                    Audit Results: {activeAuditTab === 'projects' ? 'Missing Projects' : activeAuditTab === 'tags' ? 'Missing Tags' : 'Anomalous Durations'}
+                  </div>
+
+                  {(() => {
+                    const list = activeAuditTab === 'projects' ? noProj : activeAuditTab === 'tags' ? noTags : anomalies;
+                    if (list.length === 0) {
+                      return <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontStyle: 'italic' }}>No logs flagged in this category.</div>;
+                    }
+                    return (
+                      <div className="flex-col" style={{ gap: '6px', maxHeight: '200px', overflowY: 'auto' }}>
+                        {list.map(entry => (
+                          <div key={entry.id} className="flex justify-between items-center" style={{
+                            padding: '8px 12px',
+                            background: 'rgba(255,255,255,0.01)',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: 'var(--radius-sm)',
+                            fontSize: '13px'
+                          }}>
+                            <div className="flex-col" style={{ gap: '2px' }}>
+                              <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{entry.description || 'No Description'}</span>
+                              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                                {new Date(entry.startTime).toLocaleDateString()} at {new Date(entry.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            </div>
+                            <span style={{ fontFamily: 'monospace', fontWeight: '500', color: 'var(--text-secondary)' }}>
+                              {formatDurationShort(entry.duration)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* CHARTS CONTAINER */}
         <div style={{

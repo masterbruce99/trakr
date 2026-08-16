@@ -10,12 +10,6 @@
       "name": "Master Wayne",
       "email": "wayne@trakr.app",
       "role": "Owner"
-    },
-    {
-      "id": "m1_alex",
-      "name": "Alex Smith",
-      "email": "alex@trakr.app",
-      "role": "Member"
     }
   ],
   "workspaceConfig": {

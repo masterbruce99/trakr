@@ -22,6 +22,8 @@ const STORAGE_TASKS = 'trakr_tasks';
 const STORAGE_TEAM = 'trakr_team_members';
 const STORAGE_STARRED = 'trakr_starred_entries';
 const STORAGE_WEBHOOKS = 'trakr_webhooks';
+const STORAGE_WORKSPACES = 'trakr_workspaces';
+const STORAGE_ACTIVE_WORKSPACE = 'trakr_active_workspace_id';
 
 // Default owner profile seed
 const defaultOwner = { id: 'master_wayne_owner', name: 'Master Wayne', email: 'wayne@trakr.app', role: 'Owner' };
@@ -84,11 +86,21 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
-  // Workspace Configurations (Name, Currency, Default Rate)
-  const [workspaceConfig, setWorkspaceConfig] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_WORKSPACE_CONFIG);
-    return saved ? JSON.parse(saved) : { name: "Wayne's Workspace", currency: '$', defaultRate: 0, weeklyTarget: 40 };
+  // Workspaces list state
+  const [workspaces, setWorkspaces] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_WORKSPACES);
+    return saved ? JSON.parse(saved) : [
+      { id: 'wayne_enterprises_ws', name: "Wayne Enterprises", currency: '$', defaultRate: 0, weeklyTarget: 40 }
+    ];
   });
+
+  // Active Workspace ID state
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState(() => {
+    return localStorage.getItem(STORAGE_ACTIVE_WORKSPACE) || 'wayne_enterprises_ws';
+  });
+
+  // Active Workspace configuration getter
+  const workspaceConfig = workspaces.find(w => w.id === activeWorkspaceId) || workspaces[0];
 
   // Plan Mode ('owner' = full free override, 'simulated_free' = paywalled standard plan)
   const [userPlan, setUserPlan] = useState(() => {
@@ -108,9 +120,10 @@ export default function App() {
         if (remoteDB.entries) setTimeEntries(remoteDB.entries);
         if (remoteDB.tasks) setTasks(remoteDB.tasks);
         if (remoteDB.teamMembers) setTeamMembers(remoteDB.teamMembers);
-        if (remoteDB.workspaceConfig) setWorkspaceConfig(remoteDB.workspaceConfig);
         if (remoteDB.starredEntries) setStarredEntries(remoteDB.starredEntries);
         if (remoteDB.webhooks) setWebhooks(remoteDB.webhooks);
+        if (remoteDB.workspaces) setWorkspaces(remoteDB.workspaces);
+        if (remoteDB.activeWorkspaceId) setActiveWorkspaceId(remoteDB.activeWorkspaceId);
       }
     }
     loadData();
@@ -130,9 +143,10 @@ export default function App() {
       entries: timeEntries,
       tasks,
       teamMembers,
-      workspaceConfig,
       starredEntries,
-      webhooks
+      webhooks,
+      workspaces,
+      activeWorkspaceId
     };
     
     const delayDebounce = setTimeout(() => {
@@ -140,7 +154,7 @@ export default function App() {
     }, 600);
 
     return () => clearTimeout(delayDebounce);
-  }, [projects, tags, clients, timeEntries, tasks, teamMembers, workspaceConfig, starredEntries, webhooks]);
+  }, [projects, tags, clients, timeEntries, tasks, teamMembers, starredEntries, webhooks, workspaces, activeWorkspaceId]);
 
   // Persist States to Local Storage
   useEffect(() => {
@@ -191,6 +205,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_USER_PLAN, userPlan);
   }, [userPlan]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_WORKSPACES, JSON.stringify(workspaces));
+  }, [workspaces]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_ACTIVE_WORKSPACE, activeWorkspaceId);
+  }, [activeWorkspaceId]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_WORKSPACE_CONFIG, JSON.stringify(workspaceConfig));
@@ -335,7 +357,24 @@ export default function App() {
   };
 
   const updateWorkspaceConfig = (updatedFields) => {
-    setWorkspaceConfig(prev => ({ ...prev, ...updatedFields }));
+    setWorkspaces(prev => prev.map(w => {
+      if (w.id === activeWorkspaceId) {
+        return { ...w, ...updatedFields };
+      }
+      return w;
+    }));
+  };
+
+  const createWorkspace = (name) => {
+    const newWs = {
+      id: 'ws_' + Math.random().toString(36).substr(2, 9),
+      name: name.trim(),
+      currency: '$',
+      defaultRate: 0,
+      weeklyTarget: 40
+    };
+    setWorkspaces(prev => [...prev, newWs]);
+    setActiveWorkspaceId(newWs.id);
   };
 
   const clearAllData = () => {
@@ -351,12 +390,14 @@ export default function App() {
     localStorage.removeItem(STORAGE_TEAM);
     localStorage.removeItem(STORAGE_STARRED);
     localStorage.removeItem(STORAGE_WEBHOOKS);
+    localStorage.removeItem(STORAGE_WORKSPACES);
+    localStorage.removeItem(STORAGE_ACTIVE_WORKSPACE);
     window.location.reload();
   };
 
   // Projects actions
   const addProject = (projectData) => {
-    if (userPlan === 'simulated_free' && projects.length >= 3) {
+    if (userPlan === 'simulated_free' && projects.filter(p => !p.workspaceId || p.workspaceId === activeWorkspaceId).length >= 3) {
       alert("You have reached the Free Plan limit of 3 projects. Toggle Owner Mode in the sidebar or upgrade to unlock unlimited projects!");
       return null;
     }
@@ -365,6 +406,7 @@ export default function App() {
       id: 'proj_' + Math.random().toString(36).substr(2, 9),
       clientId: '',
       rate: workspaceConfig.defaultRate || 0,
+      workspaceId: activeWorkspaceId,
       ...projectData
     };
     setProjects(prev => [...prev, newProject]);
@@ -393,7 +435,8 @@ export default function App() {
     const newTask = {
       id: 'task_' + Math.random().toString(36).substr(2, 9),
       name: taskName,
-      projectId
+      projectId,
+      workspaceId: activeWorkspaceId
     };
     setTasks(prev => [...prev, newTask]);
     return newTask;
@@ -418,7 +461,8 @@ export default function App() {
   const addTag = (tagName) => {
     const newTag = {
       id: 'tag_' + Math.random().toString(36).substr(2, 9),
-      name: tagName
+      name: tagName,
+      workspaceId: activeWorkspaceId
     };
     setTags(prev => [...prev, newTag]);
     return newTag;
@@ -453,7 +497,8 @@ export default function App() {
       id: 'client_' + Math.random().toString(36).substr(2, 9),
       name: typeof clientData === 'string' ? clientData : clientData.name,
       email: clientData.email || '',
-      address: clientData.address || ''
+      address: clientData.address || '',
+      workspaceId: activeWorkspaceId
     };
     setClients(prev => [...prev, newClient]);
     return newClient;
@@ -475,7 +520,8 @@ export default function App() {
       id: 'member_' + Math.random().toString(36).substr(2, 9),
       name: memberData.name,
       email: memberData.email,
-      role: memberData.role
+      role: memberData.role,
+      workspaceId: activeWorkspaceId
     };
     setTeamMembers(prev => [...prev, newMember]);
     return newMember;
@@ -494,9 +540,9 @@ export default function App() {
 
   const toggleStarEntry = (entry) => {
     setStarredEntries(prev => {
-      const exists = prev.some(s => s.description === entry.description && s.projectId === entry.projectId && s.taskId === entry.taskId);
+      const exists = prev.some(s => s.description === entry.description && s.projectId === entry.projectId && s.taskId === entry.taskId && (s.workspaceId === activeWorkspaceId || !s.workspaceId));
       if (exists) {
-        return prev.filter(s => !(s.description === entry.description && s.projectId === entry.projectId && s.taskId === entry.taskId));
+        return prev.filter(s => !(s.description === entry.description && s.projectId === entry.projectId && s.taskId === entry.taskId && (s.workspaceId === activeWorkspaceId || !s.workspaceId)));
       } else {
         const newStar = {
           id: 'star_' + Math.random().toString(36).substr(2, 9),
@@ -504,7 +550,8 @@ export default function App() {
           projectId: entry.projectId || '',
           taskId: entry.taskId || '',
           tags: entry.tags || [],
-          billable: entry.billable || false
+          billable: entry.billable || false,
+          workspaceId: activeWorkspaceId
         };
         return [...prev, newStar];
       }
@@ -527,7 +574,8 @@ export default function App() {
       tags: details.tags || [],
       billable: details.billable || false,
       startTime: details.startTime || new Date().toISOString(),
-      userId: 'master_wayne_owner' // Default active user (owner Master Wayne)
+      userId: 'master_wayne_owner', // Default active user (owner Master Wayne)
+      workspaceId: activeWorkspaceId
     };
     setActiveTimer(newActive);
   };
@@ -550,7 +598,8 @@ export default function App() {
       startTime: activeTimer.startTime,
       endTime: endTime,
       duration: duration > 0 ? duration : 1,
-      userId: activeTimer.userId || 'master_wayne_owner'
+      userId: activeTimer.userId || 'master_wayne_owner',
+      workspaceId: activeTimer.workspaceId || activeWorkspaceId
     };
     
     setTimeEntries(prev => [finalEntry, ...prev]);
@@ -580,44 +629,110 @@ export default function App() {
     }));
   };
 
+  const importLogs = (importedEntries) => {
+    // importedEntries is an array of { description, projectName, tags, date, duration }
+    const newEntries = [];
+    
+    // We'll process each entry and update project/tag state accordingly
+    importedEntries.forEach(imp => {
+      let projId = '';
+      if (imp.projectName) {
+        const found = projects.find(p => p.name.toLowerCase() === imp.projectName.toLowerCase() && (!p.workspaceId || p.workspaceId === activeWorkspaceId));
+        if (found) {
+          projId = found.id;
+        } else {
+          const newP = {
+            id: 'proj_' + Math.random().toString(36).substr(2, 9),
+            name: imp.projectName,
+            clientId: '',
+            rate: workspaceConfig.defaultRate || 0,
+            workspaceId: activeWorkspaceId
+          };
+          projects.push(newP); // Update local cache array so subsequent rows resolve correctly
+          setProjects(prev => [...prev, newP]);
+          projId = newP.id;
+        }
+      }
+
+      const entryTags = imp.tags || [];
+      entryTags.forEach(tName => {
+        const tagExists = tags.some(t => t.name.toLowerCase() === tName.toLowerCase() && (!t.workspaceId || t.workspaceId === activeWorkspaceId));
+        if (!tagExists) {
+          const newTag = {
+            id: 'tag_' + Math.random().toString(36).substr(2, 9),
+            name: tName,
+            workspaceId: activeWorkspaceId
+          };
+          tags.push(newTag);
+          setTags(prev => [...prev, newTag]);
+        }
+      });
+
+      const startTime = new Date(imp.date || new Date()).toISOString();
+      const endTime = new Date(new Date(startTime).getTime() + (imp.duration || 60) * 1000).toISOString();
+      
+      newEntries.push({
+        id: 'time_' + Math.random().toString(36).substr(2, 9),
+        description: imp.description || 'Imported Entry',
+        projectId: projId,
+        tags: entryTags,
+        startTime,
+        endTime,
+        duration: imp.duration || 60,
+        userId: 'master_wayne_owner',
+        workspaceId: activeWorkspaceId
+      });
+    });
+    
+    setTimeEntries(prev => [...newEntries, ...prev]);
+  };
+
   // Render view conditionally
   const renderView = () => {
+    const wsProj = projects.filter(p => !p.workspaceId || p.workspaceId === activeWorkspaceId);
+    const wsEntries = timeEntries.filter(e => !e.workspaceId || e.workspaceId === activeWorkspaceId);
+    const wsTags = tags.filter(t => !t.workspaceId || t.workspaceId === activeWorkspaceId);
+    const wsClients = clients.filter(c => !c.workspaceId || c.workspaceId === activeWorkspaceId);
+    const wsTasks = tasks.filter(t => !t.workspaceId || t.workspaceId === activeWorkspaceId);
+    const wsStarred = starredEntries.filter(s => !s.workspaceId || s.workspaceId === activeWorkspaceId);
+    const wsTeam = teamMembers.filter(m => !m.workspaceId || m.workspaceId === activeWorkspaceId);
+
     switch (currentView) {
       case 'timer':
         return (
           <TimerView
-            timeEntries={timeEntries}
-            projects={projects}
-            tags={tags}
-            clients={clients}
-            tasks={tasks}
-            teamMembers={teamMembers}
+            timeEntries={wsEntries}
+            projects={wsProj}
+            tags={wsTags}
+            clients={wsClients}
+            tasks={wsTasks}
+            teamMembers={wsTeam}
             addProject={addProject}
             addTag={addTag}
             addClient={addClient}
-            addTimeEntry={(entry) => setTimeEntries(prev => [entry, ...prev])}
+            addTimeEntry={(entry) => setTimeEntries(prev => [{ ...entry, workspaceId: activeWorkspaceId }, ...prev])}
             deleteTimeEntry={deleteTimeEntry}
             updateTimeEntry={updateTimeEntry}
-            activeTimer={activeTimer}
+            activeTimer={activeTimer && (activeTimer.workspaceId === activeWorkspaceId || !activeTimer.workspaceId) ? activeTimer : null}
             startTimer={startTimer}
             stopTimer={stopTimer}
             userPlan={userPlan}
             workspaceConfig={workspaceConfig}
-            starredEntries={starredEntries}
+            starredEntries={wsStarred}
             toggleStarEntry={toggleStarEntry}
           />
         );
       case 'projects':
         return (
           <ProjectsView
-            projects={projects}
-            clients={clients}
-            tasks={tasks}
+            projects={wsProj}
+            clients={wsClients}
+            tasks={wsTasks}
             addTask={addTask}
             deleteTask={deleteTask}
             addProject={addProject}
             deleteProject={deleteProject}
-            timeEntries={timeEntries}
+            timeEntries={wsEntries}
             userPlan={userPlan}
             workspaceConfig={workspaceConfig}
           />
@@ -625,7 +740,7 @@ export default function App() {
       case 'tags':
         return (
           <TagsView
-            tags={tags}
+            tags={wsTags}
             addTag={addTag}
             deleteTag={deleteTag}
           />
@@ -633,20 +748,19 @@ export default function App() {
       case 'clients':
         return (
           <ClientsView
-            clients={clients}
+            clients={wsClients}
             addClient={addClient}
             deleteClient={deleteClient}
-            projects={projects}
-            timeEntries={timeEntries}
-            workspaceConfig={workspaceConfig}
+            projects={wsProj}
+            timeEntries={wsEntries}
           />
         );
       case 'reports':
         return (
           <ReportsView
-            timeEntries={timeEntries}
-            projects={projects}
-            teamMembers={teamMembers}
+            timeEntries={wsEntries}
+            projects={wsProj}
+            teamMembers={wsTeam}
             userPlan={userPlan}
             workspaceConfig={workspaceConfig}
           />
@@ -659,16 +773,18 @@ export default function App() {
             clearAllData={clearAllData}
             webhooks={webhooks}
             setWebhooks={setWebhooks}
+            importLogs={importLogs}
+            userPlan={userPlan}
           />
         );
       case 'team':
         return (
           <TeamView
-            teamMembers={teamMembers}
+            teamMembers={wsTeam}
             addTeamMember={addTeamMember}
             deleteTeamMember={deleteTeamMember}
-            timeEntries={timeEntries}
-            projects={projects}
+            timeEntries={wsEntries}
+            projects={wsProj}
           />
         );
       default:
@@ -687,6 +803,10 @@ export default function App() {
         togglePlanMode={togglePlanMode}
         workspaceConfig={workspaceConfig}
         teamMembers={teamMembers}
+        workspaces={workspaces}
+        activeWorkspaceId={activeWorkspaceId}
+        setActiveWorkspaceId={setActiveWorkspaceId}
+        createWorkspace={createWorkspace}
       />
       <main className="main-content">
         <div className="scrollable-area">

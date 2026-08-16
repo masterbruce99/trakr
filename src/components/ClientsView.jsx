@@ -11,6 +11,12 @@ export default function ClientsView({ clients, addClient, deleteClient, projects
   // Invoice state
   const [invoiceClientId, setInvoiceClientId] = useState(null);
 
+  // Custom Invoice Parameter Hooks
+  const [taxRate, setTaxRate] = useState(0); // in percent
+  const [discountRate, setDiscountRate] = useState(0); // in percent
+  const [billingCompany, setBillingCompany] = useState('Wayne Enterprises\n1007 Mountain Drive\nGotham City');
+  const [invoiceNotes, setInvoiceNotes] = useState('Thank you for your business! Please make payments within 30 days of invoice date.');
+
   const currencySymbol = workspaceConfig?.currency || '$';
 
   const handleSubmit = (e) => {
@@ -69,6 +75,11 @@ export default function ClientsView({ clients, addClient, deleteClient, projects
     const rate = project ? project.rate : 0;
     return sum + (entry.duration / 3600) * rate;
   }, 0);
+
+  const subtotal = invoiceAmount;
+  const discountVal = subtotal * (discountRate / 100);
+  const taxVal = (subtotal - discountVal) * (taxRate / 100);
+  const finalTotal = subtotal - discountVal + taxVal;
 
   return (
     <div className="animate-slide-in" style={{ maxWidth: '800px', position: 'relative' }}>
@@ -268,133 +279,218 @@ export default function ClientsView({ clients, addClient, deleteClient, projects
           zIndex: 1000,
           padding: '24px'
         }}>
-          {/* Invoice paper */}
-          <div className="glass-card animate-slide-in flex-col print-invoice-sheet" style={{
-            maxWidth: '800px',
+          {/* Main split-view container */}
+          <div style={{
+            display: 'flex',
+            maxWidth: '1200px',
             width: '100%',
-            maxHeight: '90vh',
-            background: 'var(--bg-primary)',
-            border: '1px solid var(--border-light)',
-            padding: '40px',
-            overflowY: 'auto',
-            position: 'relative'
+            height: '90vh',
+            gap: '24px'
           }}>
-            {/* Modal Controls */}
-            <div className="flex justify-end gap-3" style={{
-              position: 'absolute',
-              top: '20px',
-              right: '20px'
-            }}>
-              <button 
-                onClick={handlePrint}
-                className="btn btn-primary"
-                style={{ height: '36px', padding: '0 16px' }}
-              >
-                <Printer size={15} />
-                <span>Print Invoice</span>
-              </button>
-
-              <button
-                onClick={() => setInvoiceClientId(null)}
-                className="btn btn-secondary"
-                style={{ width: '36px', height: '36px', padding: 0 }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* INVOICE DESIGN LAYOUT */}
-            <div className="flex justify-between items-start" style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '32px', marginBottom: '32px', marginTop: '16px' }}>
-              <div className="flex-col">
-                <h1 style={{ fontSize: '28px', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '8px' }}>INVOICE</h1>
-                <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>Invoice No: #INV-{Math.floor(1000 + Math.random() * 9000)}</span>
-                <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>Date: {new Date().toLocaleDateString()}</span>
-              </div>
-
-              {/* Workspace Header */}
-              <div className="flex-col" style={{ alignItems: 'flex-end', textAlign: 'right' }}>
-                <span style={{ fontSize: '20px', fontWeight: '700', color: 'var(--color-accent)' }}>{workspaceConfig.name || "Wayne's Workspace"}</span>
-                <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>wayne@trakr.app</span>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Workspace Provider</span>
-              </div>
-            </div>
-
-            <div className="flex justify-between" style={{ marginBottom: '40px', gap: '20px', flexWrap: 'wrap' }}>
-              {/* Billed To client profile */}
-              <div className="flex-col" style={{ minWidth: '200px' }}>
-                <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>Billed To:</span>
-                <span style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text-primary)' }}>{invoiceClient.name}</span>
-                {invoiceClient.email && <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>{invoiceClient.email}</span>}
-                {invoiceClient.address && <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '6px', whiteSpace: 'pre-wrap', lineHeight: '1.4' }}>{invoiceClient.address}</span>}
-              </div>
-
-              {/* Invoice Summary */}
-              <div className="flex-col" style={{ alignItems: 'flex-end', textAlign: 'right', minWidth: '200px' }}>
-                <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>Billing Summary:</span>
-                <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Total Billed Hours: <strong>{totalBillableHours.toFixed(2)} hrs</strong></span>
-                <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>Billed Projects: <strong>{invoiceStats.projectCount}</strong></span>
-              </div>
-            </div>
-
-            {/* Billable Log entries Table */}
-            <h3 style={{ fontSize: '16px', fontWeight: '600', marginBottom: '12px', color: 'var(--text-primary)' }}>Service Items Breakdown</h3>
             
-            <table style={{
-              width: '100%',
-              borderCollapse: 'collapse',
-              fontSize: '13px',
-              color: 'var(--text-secondary)',
-              marginBottom: '32px'
+            {/* LEFT PANEL: Live Controls */}
+            <div className="glass-card flex-col hide-on-print" style={{
+              flex: '1',
+              padding: '24px',
+              background: 'var(--bg-secondary)',
+              border: '1px solid var(--border-color)',
+              overflowY: 'auto',
+              gap: '16px'
             }}>
-              <thead>
-                <tr style={{ borderBottom: '2px solid var(--border-color)', textAlign: 'left', fontWeight: '600', color: 'var(--text-primary)' }}>
-                  <th style={{ padding: '8px 12px' }}>Description</th>
-                  <th style={{ padding: '8px 12px' }}>Project</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'center' }}>Hours</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'right' }}>Rate</th>
-                  <th style={{ padding: '8px 12px', textAlign: 'right' }}>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {billableEntries.map((entry) => {
-                  const project = projects.find(p => p.id === entry.projectId);
-                  const rate = project ? project.rate : 0;
-                  const hours = entry.duration / 3600;
-                  const total = hours * rate;
+              <h3 style={{ fontSize: '16px', fontWeight: '700', marginBottom: '8px' }}>Invoice Settings</h3>
+              
+              <div className="form-group">
+                <label className="form-label">Billing Provider Address</label>
+                <textarea
+                  className="form-input"
+                  style={{ height: '72px', resize: 'vertical', fontFamily: 'inherit' }}
+                  value={billingCompany}
+                  onChange={(e) => setBillingCompany(e.target.value)}
+                />
+              </div>
 
-                  return (
-                    <tr key={entry.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      <td style={{ padding: '12px' }}>{entry.description || 'Consulting / Track Services'}</td>
-                      <td style={{ padding: '12px' }}>{project ? project.name : 'Unassigned'}</td>
-                      <td style={{ padding: '12px', textAlign: 'center', fontFamily: 'monospace' }}>{hours.toFixed(2)}</td>
-                      <td style={{ padding: '12px', textAlign: 'right', fontFamily: 'monospace' }}>{currencySymbol}{rate.toFixed(2)}/hr</td>
-                      <td style={{ padding: '12px', textAlign: 'right', fontFamily: 'monospace', color: 'var(--text-primary)' }}>{currencySymbol}{total.toFixed(2)}</td>
-                    </tr>
-                  );
-                })}
-                {billableEntries.length === 0 && (
-                  <tr>
-                    <td colSpan="5" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                      No billable entries logged for this client during the tracking period.
-                    </td>
+              <div className="flex gap-3">
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label">Tax Rate (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    className="form-input"
+                    value={taxRate}
+                    onChange={(e) => setTaxRate(Number(e.target.value))}
+                  />
+                </div>
+                
+                <div className="form-group" style={{ flex: 1 }}>
+                  <label className="form-label">Discount (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    className="form-input"
+                    value={discountRate}
+                    onChange={(e) => setDiscountRate(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Footer Terms & Notes</label>
+                <textarea
+                  className="form-input"
+                  style={{ height: '80px', resize: 'vertical', fontFamily: 'inherit' }}
+                  value={invoiceNotes}
+                  onChange={(e) => setInvoiceNotes(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {/* RIGHT PANEL: Printable invoice paper */}
+            <div className="glass-card animate-slide-in flex-col print-invoice-sheet" style={{
+              flex: '2',
+              background: 'var(--bg-primary)',
+              border: '1px solid var(--border-light)',
+              padding: '40px',
+              overflowY: 'auto',
+              position: 'relative'
+            }}>
+              {/* Modal Controls */}
+              <div className="flex justify-end gap-3 hide-on-print" style={{
+                position: 'absolute',
+                top: '20px',
+                right: '20px'
+              }}>
+                <button 
+                  onClick={handlePrint}
+                  className="btn btn-primary"
+                  style={{ height: '36px', padding: '0 16px' }}
+                >
+                  <Printer size={15} />
+                  <span>Print Invoice</span>
+                </button>
+
+                <button
+                  onClick={() => setInvoiceClientId(null)}
+                  className="btn btn-secondary"
+                  style={{ width: '36px', height: '36px', padding: 0 }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* INVOICE DESIGN LAYOUT */}
+              <div className="flex justify-between items-start" style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '32px', marginBottom: '32px', marginTop: '16px' }}>
+                <div className="flex-col">
+                  <h1 style={{ fontSize: '28px', fontWeight: '800', color: 'var(--text-primary)', marginBottom: '8px' }}>INVOICE</h1>
+                  <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>Invoice No: #INV-{Math.floor(1000 + Math.random() * 9000)}</span>
+                  <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>Date: {new Date().toLocaleDateString()}</span>
+                </div>
+
+                {/* Workspace Header */}
+                <div className="flex-col" style={{ alignItems: 'flex-end', textAlign: 'right' }}>
+                  <span style={{ fontSize: '20px', fontWeight: '700', color: 'var(--color-accent)' }}>{workspaceConfig.name || "Wayne's Workspace"}</span>
+                  <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px', whiteSpace: 'pre-wrap', lineHeight: '1.4' }}>
+                    {billingCompany}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex justify-between" style={{ marginBottom: '40px', gap: '20px', flexWrap: 'wrap' }}>
+                {/* Billed To client profile */}
+                <div className="flex-col" style={{ minWidth: '200px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>Billed To:</span>
+                  <span style={{ fontSize: '16px', fontWeight: '700', color: 'var(--text-primary)' }}>{invoiceClient.name}</span>
+                  {invoiceClient.email && <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>{invoiceClient.email}</span>}
+                  {invoiceClient.address && <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '6px', whiteSpace: 'pre-wrap', lineHeight: '1.4' }}>{invoiceClient.address}</span>}
+                </div>
+
+                {/* Invoice Summary */}
+                <div className="flex-col" style={{ alignItems: 'flex-end', textAlign: 'right', minWidth: '200px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '8px' }}>Billing Summary:</span>
+                  <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Total Billed Hours: <strong>{totalBillableHours.toFixed(2)} hrs</strong></span>
+                  <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '4px' }}>Billed Projects: <strong>{invoiceStats.projectCount}</strong></span>
+                </div>
+              </div>
+
+              {/* Billable Log entries Table */}
+              <h3 style={{ fontSize: '16px', fontWeight: '600', marginBottom: '12px', color: 'var(--text-primary)' }}>Service Items Breakdown</h3>
+              
+              <table style={{
+                width: '100%',
+                borderCollapse: 'collapse',
+                fontSize: '13px',
+                color: 'var(--text-secondary)',
+                marginBottom: '32px'
+              }}>
+                <thead>
+                  <tr style={{ borderBottom: '2px solid var(--border-color)', textAlign: 'left', fontWeight: '600', color: 'var(--text-primary)' }}>
+                    <th style={{ padding: '8px 12px' }}>Description</th>
+                    <th style={{ padding: '8px 12px' }}>Project</th>
+                    <th style={{ padding: '8px 12px', textAlign: 'center' }}>Hours</th>
+                    <th style={{ padding: '8px 12px', textAlign: 'right' }}>Rate</th>
+                    <th style={{ padding: '8px 12px', textAlign: 'right' }}>Total</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {billableEntries.map((entry) => {
+                    const project = projects.find(p => p.id === entry.projectId);
+                    const rate = project ? project.rate : 0;
+                    const hours = entry.duration / 3600;
+                    const total = hours * rate;
 
-            {/* Invoice Total */}
-            <div className="flex justify-end" style={{ borderTop: '2px solid var(--border-color)', paddingTop: '20px' }}>
-              <div className="flex-col" style={{ alignItems: 'flex-end', textAlign: 'right', gap: '8px' }}>
-                <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>Grand Total Due:</span>
-                <span style={{ fontSize: '28px', fontWeight: '800', color: 'var(--color-success)', fontFamily: 'monospace' }}>
-                  {currencySymbol}{invoiceAmount.toFixed(2)}
-                </span>
+                    return (
+                      <tr key={entry.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                        <td style={{ padding: '12px' }}>{entry.description || 'Consulting / Track Services'}</td>
+                        <td style={{ padding: '12px' }}>{project ? project.name : 'Unassigned'}</td>
+                        <td style={{ padding: '12px', textAlign: 'center', fontFamily: 'monospace' }}>{hours.toFixed(2)}</td>
+                        <td style={{ padding: '12px', textAlign: 'right', fontFamily: 'monospace' }}>{currencySymbol}{rate.toFixed(2)}/hr</td>
+                        <td style={{ padding: '12px', textAlign: 'right', fontFamily: 'monospace', color: 'var(--text-primary)' }}>{currencySymbol}{total.toFixed(2)}</td>
+                      </tr>
+                    );
+                  })}
+                  {billableEntries.length === 0 && (
+                    <tr>
+                      <td colSpan="5" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        No billable entries logged for this client during the tracking period.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+
+              {/* Invoice Totals Breakdown */}
+              <div className="flex justify-end" style={{ borderTop: '2px solid var(--border-color)', paddingTop: '20px' }}>
+                <div className="flex-col" style={{ alignItems: 'flex-end', textAlign: 'right', gap: '8px', minWidth: '240px' }}>
+                  <div className="flex justify-between w-full" style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                    <span>Subtotal:</span>
+                    <span>{currencySymbol}{subtotal.toFixed(2)}</span>
+                  </div>
+                  {discountRate > 0 && (
+                    <div className="flex justify-between w-full" style={{ fontSize: '13px', color: 'var(--color-danger)' }}>
+                      <span>Discount ({discountRate}%):</span>
+                      <span>-{currencySymbol}{discountVal.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {taxRate > 0 && (
+                    <div className="flex justify-between w-full" style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                      <span>Tax ({taxRate}%):</span>
+                      <span>+{currencySymbol}{taxVal.toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between w-full" style={{ borderTop: '1px solid var(--border-color)', paddingTop: '8px', marginTop: '4px' }}>
+                    <span style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-muted)' }}>Grand Total Due:</span>
+                    <span style={{ fontSize: '22px', fontWeight: '800', color: 'var(--color-success)', fontFamily: 'monospace' }}>
+                      {currencySymbol}{finalTotal.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
-            
-            {/* Invoice Footer note */}
-            <div style={{ marginTop: '56px', paddingTop: '16px', borderTop: '1px solid var(--border-color)', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
-              Thank you for your business! Please make payments within 30 days of invoice date.
+              
+              {/* Invoice Footer note */}
+              <div style={{ marginTop: '56px', paddingTop: '16px', borderTop: '1px solid var(--border-color)', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)', whiteSpace: 'pre-wrap' }}>
+                {invoiceNotes}
+              </div>
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Settings, Save, AlertTriangle, RefreshCw, Globe, Plus, Trash2, Activity } from 'lucide-react';
 
-export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, clearAllData, webhooks = [], setWebhooks }) {
+export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, clearAllData, webhooks = [], setWebhooks, importLogs, userPlan }) {
   const [name, setName] = useState(workspaceConfig.name || "Wayne's Workspace");
   const [currency, setCurrency] = useState(workspaceConfig.currency || '$');
   const [defaultRate, setDefaultRate] = useState(workspaceConfig.defaultRate || 0);
@@ -10,6 +10,99 @@ export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, c
   // Webhooks Local Forms State
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookEvent, setWebhookEvent] = useState('*');
+
+  // CSV Import Helpers
+  const parseCSVRow = (text) => {
+    const result = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+      if (char === '"') {
+        inQuotes = !inQuotes;
+      } else if (char === ',' && !inQuotes) {
+        result.push(current.trim());
+        current = '';
+      } else {
+        current += char;
+      }
+    }
+    result.push(current.trim());
+    return result;
+  };
+
+  const handleCSVUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = event.target.result;
+      const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+      if (lines.length <= 1) {
+        alert("No data rows found in the CSV file.");
+        return;
+      }
+      
+      const imported = [];
+      for (let i = 1; i < lines.length; i++) {
+        const columns = parseCSVRow(lines[i]);
+        if (columns.length < 5) continue;
+        
+        const description = columns[0].replace(/^"|"$/g, '') || '';
+        const projectName = columns[1].replace(/^"|"$/g, '') || '';
+        
+        const rawTags = columns[2].replace(/^"|"$/g, '');
+        const tagsList = rawTags ? rawTags.split(';').map(t => t.trim()).filter(t => t.length > 0) : [];
+        
+        const dateStr = columns[3].replace(/^"|"$/g, '') || new Date().toLocaleDateString();
+        const durationMins = parseFloat(columns[4]) || 60;
+        
+        imported.push({
+          description,
+          projectName,
+          tags: tagsList,
+          date: dateStr,
+          duration: Math.round(durationMins * 60)
+        });
+      }
+      
+      if (imported.length > 0) {
+        importLogs(imported);
+        alert(`Successfully imported ${imported.length} time entries!`);
+        e.target.value = '';
+      } else {
+        alert("Could not parse any valid entries from the CSV.");
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const downloadSampleCSV = () => {
+    if (userPlan !== 'owner') {
+      alert("Only the workspace Owner can download CSV templates. Please switch to Owner Mode.");
+      return;
+    }
+    const pwd = prompt("Enter owner password to download sample template:");
+    if (pwd !== 'helloworld') {
+      alert("Incorrect owner password. Access denied.");
+      return;
+    }
+    
+    const csv = 'Description,Project,Tags,Date,Duration (Minutes)\n' +
+      '"Audit Report Review","Wayne Enterprises","audit;finance","2026-08-15",120\n' +
+      '"Daily Sync Meeting","Wayne Enterprises","sync;meeting","2026-08-16",30\n' +
+      '"Code Refactor","trakr.","dev;code","2026-08-16",240\n';
+      
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", "trakr_sample_template.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -225,6 +318,64 @@ export default function SettingsView({ workspaceConfig, updateWorkspaceConfig, c
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* CSV Data Importer Dashboard Card */}
+      <div className="glass-card flex-col animate-slide-in" style={{ gap: '16px' }}>
+        <h2 style={{ fontSize: '18px', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+          <Activity size={20} style={{ color: 'var(--color-accent)' }} />
+          <span>CSV Data Importer</span>
+        </h2>
+        <p style={{ fontSize: '14px', color: 'var(--text-secondary)', lineHeight: '1.5' }}>
+          Bulk-import time log templates into the active workspace. Missing projects and tags will be created automatically.
+        </p>
+
+        <div className="flex justify-between items-center" style={{ flexWrap: 'wrap', gap: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '16px', marginTop: '4px' }}>
+          <div className="flex-col" style={{ gap: '4px' }}>
+            <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text-primary)' }}>1. Download Template Schema</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Get a pre-formatted template with sample records.</span>
+          </div>
+          <button
+            type="button"
+            onClick={downloadSampleCSV}
+            className="btn btn-secondary"
+            style={{ fontSize: '12px', padding: '8px 16px' }}
+          >
+            Download CSV Template
+          </button>
+        </div>
+
+        <div className="flex justify-between items-center" style={{ flexWrap: 'wrap', gap: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
+          <div className="flex-col" style={{ gap: '4px' }}>
+            <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text-primary)' }}>2. Upload Populated File</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Choose your CSV file to begin parsing and loading.</span>
+          </div>
+          <div style={{ position: 'relative' }}>
+            <input
+              type="file"
+              accept=".csv"
+              onChange={handleCSVUpload}
+              style={{
+                opacity: 0,
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                width: '100%',
+                cursor: 'pointer',
+                zIndex: 2
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ fontSize: '12px', padding: '8px 16px', pointerEvents: 'none' }}
+            >
+              Upload CSV File
+            </button>
+          </div>
         </div>
       </div>
 

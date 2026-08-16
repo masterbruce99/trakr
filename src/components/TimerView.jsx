@@ -966,6 +966,42 @@ export default function TimerView({
           </div>
         </div>
 
+        {/* IDLE / LONG-RUNNING TIMER ALERT BANNER */}
+        {activeTimer && elapsed >= 28800 && (
+          <div className="glass-card animate-slide-in flex items-center justify-between" style={{
+            padding: '10px 18px',
+            marginBottom: '20px',
+            borderColor: 'rgba(239, 68, 68, 0.3)',
+            background: 'linear-gradient(90deg, rgba(239,68,68,0.06) 0%, rgba(20,10,10,0.8) 100%)',
+            borderRadius: 'var(--radius-sm)',
+            fontSize: '13px',
+            color: '#ff5630',
+            fontWeight: '500',
+            animation: 'pulse 3s infinite'
+          }}>
+            <div className="flex items-center gap-2">
+              <span style={{ fontSize: '16px' }}>⏰</span>
+              <span>
+                <strong>Idle Warning:</strong> This timer has been running for over 8 hours ({formatDuration(elapsed)}). Did you forget to turn it off?
+              </span>
+            </div>
+            <button
+              onClick={() => handleStartStop()}
+              className="btn btn-danger"
+              style={{
+                padding: '4px 10px',
+                fontSize: '11px',
+                background: '#ff5630',
+                border: 'none',
+                color: 'white',
+                cursor: 'pointer'
+              }}
+            >
+              Stop Timer
+            </button>
+          </div>
+        )}
+
         {/* STARRED QUICK-START PINNING SHELF */}
         {starredEntries && starredEntries.length > 0 && (
           <div className="glass-card flex-col animate-slide-in" style={{ padding: '12px 18px', marginBottom: '20px', gap: '8px' }}>
